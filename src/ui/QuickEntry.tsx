@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ACCOUNT_ICON,
   AmountInput,
@@ -6,6 +6,7 @@ import {
   ErrorText,
   Money,
   parseAmount,
+  Sheet,
   useAction,
   useBalances,
   useLedger,
@@ -173,16 +174,5 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
         儲存這筆{mode === 'expense' ? '支出' : mode === 'income' ? '收入' : '轉帳'}
       </button>
     </Sheet>
-  );
-}
-
-function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
-  return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label="快速記帳" onClick={(e) => e.stopPropagation()}>
-        <button className="sheet-handle" aria-label="關閉" onClick={onClose} />
-        {children}
-      </div>
-    </div>
   );
 }

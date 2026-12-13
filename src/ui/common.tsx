@@ -115,4 +115,23 @@ export function ErrorText({ error }: { error: string | null }) {
   return error ? <p className="error">{error}</p> : null;
 }
 
+export function Sheet({
+  onClose,
+  label = '面板',
+  children,
+}: {
+  onClose: () => void;
+  label?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-label={label} onClick={(e) => e.stopPropagation()}>
+        <button className="sheet-handle" aria-label="關閉" onClick={onClose} />
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export const ACCOUNT_ICON: Record<string, string> = { cash: '💵', bank: '🏦', credit_card: '💳' };

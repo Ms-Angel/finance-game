@@ -538,3 +538,45 @@ button.link.danger {
   z-index: 20;
   max-width: 90vw;
 }
+
+.tx-row {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  min-height: var(--tap-min);
+}
+.tx-row > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tx-list li,
+.list li:has(.tx-row) {
+  padding: 4px 0;
+}
+.link-text {
+  color: var(--color-accent);
+  font-size: 0.75rem;
+}
+.sheet-title {
+  font-size: 1.1rem;
+}
+.confirm-box {
+  background: var(--color-warning-bg);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.confirm-box p {
+  margin: 0;
+  color: #a3541c;
+}

@@ -31,7 +31,7 @@ export function App({ service }: { service: LedgerService }) {
     <ServiceContext.Provider value={service}>
       <div className="app">
         <main className="page">
-          {tab === 'home' && <Home onNavigate={setTab} onQuickAdd={() => setSheetOpen(true)} />}
+          {tab === 'home' && <Home onNavigate={setTab} onQuickAdd={() => setSheetOpen(true)} onToast={setToast} />}
           {tab === 'envelopes' && <Envelopes />}
           {tab === 'accounts' && <Accounts />}
           {tab === 'settings' && <Settings />}

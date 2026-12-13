@@ -8,7 +8,8 @@ import {
   makeTransfer,
   type TxBase,
 } from '../core/ledger';
-import { FinanceError, taipeiDate } from '../core/money';
+import { assertInt, FinanceError, taipeiDate } from '../core/money';
+import { findOpeningBalance, readTxFields, rebuildTransaction, type TxFields } from '../core/edit';
 import {
   SCHEMA_VERSION,
   type Account,
@@ -56,7 +57,7 @@ export class LedgerService {
   constructor(
     private repo: LedgerRepository,
     private clock: Clock = systemClock,
-    private appVersion = '0.1.0',
+    private appVersion = '0.2.0',
   ) {}
 
   async init(): Promise<LedgerData> {
@@ -225,6 +226,50 @@ export class LedgerService {
     const tx = makeCardPayment(this.data, this.base(p.date, p.memo), p);
     await this.apply({ transactions: [tx] });
     return tx;
+  }
+
+  // ── 編輯 ──
+
+  async renameAccount(id: string, name: string) {
+    const a = this.data.accounts.find((x) => x.id === id);
+    if (!a) throw new FinanceError('找不到帳戶');
+    const trimmed = name.trim();
+    if (!trimmed) throw new FinanceError('請輸入帳戶名稱');
+    const envelopes = this.data.envelopes
+      .filter((e) => e.kind === 'card_reserve' && e.cardAccountId === id)
+      .map((e) => ({ ...e, name: `${trimmed} 待繳卡費` }));
+    await this.apply({ accounts: [{ ...a, name: trimmed }], envelopes });
+  }
+
+  /** 修改期初餘額：只改那一筆期初交易，其他交易保留，餘額重新加總。 */
+  async setOpeningBalance(accountId: string, amount: number) {
+    assertInt(amount, '期初餘額');
+    if (amount < 0) throw new FinanceError('期初餘額不能為負');
+    const existing = findOpeningBalance(this.data, accountId);
+    const now = this.nowIso();
+    if (!existing) {
+      if (amount === 0) return;
+      const tx = makeOpeningBalance(this.data, this.base(undefined, '期初餘額'), { accountId, amount });
+      await this.apply({ transactions: [tx] });
+      return;
+    }
+    if (amount === 0) {
+      await this.apply({ transactions: [{ ...existing, deletedAt: now, updatedAt: now }] });
+      return;
+    }
+    const fields = readTxFields(this.data, existing);
+    const tx = rebuildTransaction(this.data, existing, { ...fields, amount }, now);
+    await this.apply({ transactions: [tx] });
+  }
+
+  /** 修改一筆交易的金額、日期、分類、帳戶或備註。 */
+  async editTransaction(id: string, fields: TxFields) {
+    const tx = this.data.transactions.find((t) => t.id === id);
+    if (!tx) throw new FinanceError('找不到這筆交易');
+    if (fields.kind !== tx.kind) throw new FinanceError('不能變更交易類型，請刪除後重記');
+    const next = rebuildTransaction(this.data, tx, { ...fields, memo: fields.memo?.trim() || undefined }, this.nowIso());
+    await this.apply({ transactions: [next] });
+    return next;
   }
 
   /** 刪除交易（軟刪除，保留紀錄）。 */

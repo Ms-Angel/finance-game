@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { openingBalanceOf } from '../core/edit';
 import { reserveEnvelopeFor } from '../core/ledger';
 import type { AccountKind } from '../core/types';
 import {
@@ -9,6 +10,7 @@ import {
   ErrorText,
   Money,
   parseAmount,
+  Sheet,
   useAction,
   useBalances,
   useLedger,
@@ -23,20 +25,35 @@ export function Accounts() {
   const accounts = data.accounts.filter((a) => !a.archivedAt);
   const cards = accounts.filter((a) => a.kind === 'credit_card');
   const cashLike = accounts.filter((a) => a.kind !== 'credit_card');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   return (
     <>
       <h1 className="page-title">帳戶與卡費</h1>
+      {notice && <p className="ok">{notice}</p>}
+      {editingId && (
+        <EditAccount
+          accountId={editingId}
+          onClose={() => setEditingId(null)}
+          onDone={(msg) => {
+            setEditingId(null);
+            setNotice(msg);
+          }}
+        />
+      )}
 
       <Card title="現金與銀行" action={<AddAccount />}>
         {cashLike.length === 0 && <p className="muted">尚未新增。</p>}
         <ul className="list">
           {cashLike.map((a) => (
             <li key={a.id}>
-              <span>
-                {ACCOUNT_ICON[a.kind]} {a.name}
-              </span>
-              <Money value={bal.account.get(a.id) ?? 0} />
+              <button className="tx-row" onClick={() => setEditingId(a.id)}>
+                <span>
+                  {ACCOUNT_ICON[a.kind]} {a.name} <small className="link-text">修改</small>
+                </span>
+                <Money value={bal.account.get(a.id) ?? 0} />
+              </button>
             </li>
           ))}
           {cashLike.length > 0 && (
@@ -55,7 +72,12 @@ export function Accounts() {
           const reserve = bal.envelope.get(reserveEnvelopeFor(data, c.id).id) ?? 0;
           return (
             <div key={c.id} className="card-block">
-              <h3>💳 {c.name}</h3>
+              <div className="card-head">
+                <h3>💳 {c.name}</h3>
+                <button className="link" onClick={() => setEditingId(c.id)}>
+                  修改
+                </button>
+              </div>
               <div className="debt-grid">
                 <span>目前欠款</span>
                 <Money value={debt} className="debt" />
@@ -120,6 +142,50 @@ function PayCard({ cardId, debt, reserve }: { cardId: string; debt: number; rese
         </button>
       </div>
     </div>
+  );
+}
+
+/** 修改帳戶名稱與期初餘額。期初餘額只改那一筆期初紀錄，其他收支保留。 */
+function EditAccount({ accountId, onClose, onDone }: { accountId: string; onClose: () => void; onDone: (msg: string) => void }) {
+  const data = useLedger();
+  const bal = useBalances();
+  const svc = useService();
+  const { error, busy, run } = useAction();
+  const account = data.accounts.find((a) => a.id === accountId)!;
+  const [name, setName] = useState(account.name);
+  const originalOpening = openingBalanceOf(data, accountId);
+  const [opening, setOpening] = useState(String(originalOpening || ''));
+  const isCard = account.kind === 'credit_card';
+  const current = isCard ? -(bal.account.get(accountId) ?? 0) : (bal.account.get(accountId) ?? 0);
+  const newOpening = parseAmount(opening);
+  const preview = current + (newOpening - originalOpening);
+
+  return (
+    <Sheet onClose={onClose} label="修改帳戶">
+      <h2 className="sheet-title">修改帳戶</h2>
+      <label className="field-label">名稱</label>
+      <input value={name} onChange={(e) => setName(e.target.value)} />
+      <span className="field-label">{isCard ? '期初欠款' : '期初餘額'}</span>
+      <AmountInput value={opening} onChange={setOpening} />
+      <p className="hint">
+        只更正期初金額，之後的收支紀錄都會保留。{isCard ? '目前欠款' : '目前餘額'}會從 ${current.toLocaleString()} 變成{' '}
+        <strong>${preview.toLocaleString()}</strong>。
+      </p>
+      <ErrorText error={error} />
+      <button
+        className="primary block"
+        disabled={busy}
+        onClick={async () => {
+          const ok = await run(async () => {
+            if (name.trim() !== account.name) await svc.renameAccount(accountId, name);
+            if (newOpening !== originalOpening) await svc.setOpeningBalance(accountId, newOpening);
+          });
+          if (ok) onDone(`已更新「${name.trim()}」`);
+        }}
+      >
+        儲存修改
+      </button>
+    </Sheet>
   );
 }
 

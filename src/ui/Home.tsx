@@ -2,18 +2,18 @@ import { useState } from 'react';
 import { activeTransactions } from '../core/ledger';
 import type { Transaction } from '../core/types';
 import type { Tab } from './App';
-import { Card, ErrorText, Money, useAction, useBalances, useLedger, useService } from './common';
+import { Card, Money, useBalances, useLedger, useService } from './common';
+import { EditTransaction, KIND_LABEL } from './EditTransaction';
 
-const KIND_LABEL: Record<Transaction['kind'], string> = {
-  income: '收入',
-  expense: '支出',
-  transfer: '轉帳',
-  allocate: '分配',
-  card_payment: '繳卡費',
-  opening_balance: '期初',
-};
-
-export function Home({ onNavigate, onQuickAdd }: { onNavigate: (t: Tab) => void; onQuickAdd: () => void }) {
+export function Home({
+  onNavigate,
+  onQuickAdd,
+  onToast,
+}: {
+  onNavigate: (t: Tab) => void;
+  onQuickAdd: () => void;
+  onToast: (msg: string) => void;
+}) {
   const data = useLedger();
   const bal = useBalances();
   const svc = useService();
@@ -72,17 +72,15 @@ export function Home({ onNavigate, onQuickAdd }: { onNavigate: (t: Tab) => void;
           </button>
         </Card>
       ) : (
-        <RecentTransactions onQuickAdd={onQuickAdd} />
+        <RecentTransactions onQuickAdd={onQuickAdd} onToast={onToast} />
       )}
     </>
   );
 }
 
-function RecentTransactions({ onQuickAdd }: { onQuickAdd: () => void }) {
+function RecentTransactions({ onQuickAdd, onToast }: { onQuickAdd: () => void; onToast: (msg: string) => void }) {
   const data = useLedger();
-  const svc = useService();
-  const { error, run } = useAction();
-  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Transaction | null>(null);
   const names = new Map<string, string>([
     ...data.accounts.map((a) => [a.id, a.name] as [string, string]),
     ...data.envelopes.map((e) => [e.id, e.name] as [string, string]),
@@ -92,8 +90,7 @@ function RecentTransactions({ onQuickAdd }: { onQuickAdd: () => void }) {
     .slice(0, 30);
 
   return (
-    <Card title="最近紀錄" action={<button className="link" onClick={onQuickAdd}>＋ 記一筆</button>}>
-      <ErrorText error={error} />
+    <Card title="最近紀錄（點一下可修改）" action={<button className="link" onClick={onQuickAdd}>＋ 記一筆</button>}>
       {txs.length === 0 && <p className="muted">還沒有紀錄。</p>}
       <ul className="tx-list">
         {txs.map((t) => {
@@ -105,34 +102,32 @@ function RecentTransactions({ onQuickAdd }: { onQuickAdd: () => void }) {
             .join('、');
           return (
             <li key={t.id}>
-              <div>
-                <strong>
-                  {KIND_LABEL[t.kind]}
-                  {t.memo ? `・${t.memo}` : ''}
-                </strong>
-                <small className="muted">
-                  {t.date.slice(5)}｜{detail}
-                </small>
-              </div>
-              <div className="tx-right">
+              <button className="tx-row" onClick={() => setEditing(t)}>
+                <div>
+                  <strong>
+                    {KIND_LABEL[t.kind]}
+                    {t.memo && t.memo !== KIND_LABEL[t.kind] ? `・${t.memo}` : ''}
+                  </strong>
+                  <small className="muted">
+                    {t.date.slice(5)}｜{detail}
+                  </small>
+                </div>
                 <Money value={t.kind === 'expense' ? -Math.abs(main.amount) : Math.abs(main.amount)} />
-                {confirmId === t.id ? (
-                  <button
-                    className="link danger"
-                    onClick={() => run(() => svc.deleteTransaction(t.id)).then(() => setConfirmId(null))}
-                  >
-                    確認刪除
-                  </button>
-                ) : (
-                  <button className="link" onClick={() => setConfirmId(t.id)}>
-                    刪除
-                  </button>
-                )}
-              </div>
+              </button>
             </li>
           );
         })}
       </ul>
+      {editing && (
+        <EditTransaction
+          tx={editing}
+          onClose={() => setEditing(null)}
+          onDone={(msg) => {
+            setEditing(null);
+            onToast(msg);
+          }}
+        />
+      )}
     </Card>
   );
 }
