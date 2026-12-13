@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { readTxFields, type TxFields } from '../core/edit';
+import { isEditableTx, readTxFields, SYSTEM_TX_MESSAGE, type TxFields } from '../core/edit';
 import type { Transaction } from '../core/types';
 import {
   ACCOUNT_ICON,
@@ -27,8 +27,58 @@ export const KIND_LABEL: Record<Transaction['kind'], string> = {
 
 const UNASSIGNED = '';
 
-/** 編輯單筆交易：金額、日期、分類、帳戶、備註；含刪除確認。 */
-export function EditTransaction({ tx, onClose, onDone }: { tx: Transaction; onClose: () => void; onDone: (msg: string) => void }) {
+/** 編輯單筆交易。分期與分期退款由系統產生，只顯示說明（分期消費可整筆取消）。 */
+export function EditTransaction(props: { tx: Transaction; onClose: () => void; onDone: (msg: string) => void }) {
+  return isEditableTx(props.tx) ? <EditableTransaction {...props} /> : <SystemTransaction {...props} />;
+}
+
+function SystemTransaction({ tx, onClose, onDone }: { tx: Transaction; onClose: () => void; onDone: (msg: string) => void }) {
+  const svc = useService();
+  const { error, busy, run } = useAction();
+  const [confirm, setConfirm] = useState(false);
+  const canDelete = tx.kind === 'installment_purchase' || (tx.kind === 'refund' && !tx.ref);
+  return (
+    <Sheet onClose={onClose} label={KIND_LABEL[tx.kind]}>
+      <h2 className="sheet-title">{KIND_LABEL[tx.kind]}</h2>
+      <p>
+        {tx.date}
+        {tx.memo ? `・${tx.memo}` : ''}
+      </p>
+      <p className="hint">
+        {tx.kind === 'installment_purchase'
+          ? '分期消費只記卡債總額，每期在帳單入帳那週才占用預算。要修改金額或期數，請取消後重記。'
+          : tx.kind === 'refund' && !tx.ref
+            ? '退款紀錄不能修改，記錯了可以刪除後重記。'
+            : SYSTEM_TX_MESSAGE}
+      </p>
+      <ErrorText error={error} />
+      {canDelete &&
+        (!confirm ? (
+          <button className="link danger" onClick={() => setConfirm(true)}>
+            {tx.kind === 'installment_purchase' ? '取消這筆分期' : '刪除這筆退款'}
+          </button>
+        ) : (
+          <div className="confirm-box">
+            <p>
+              {tx.kind === 'installment_purchase'
+                ? '取消後，已入帳的各期與退款會一起刪除，預算還回用途分帳。'
+                : '確定要刪除這筆退款嗎？餘額會重新計算。'}
+            </p>
+            <div className="row">
+              <button className="secondary" onClick={() => setConfirm(false)}>
+                取消
+              </button>
+              <button className="danger-btn" disabled={busy} onClick={async () => (await run(() => svc.deleteTransaction(tx.id))) && onDone('已刪除')}>
+                確定
+              </button>
+            </div>
+          </div>
+        ))}
+    </Sheet>
+  );
+}
+
+function EditableTransaction({ tx, onClose, onDone }: { tx: Transaction; onClose: () => void; onDone: (msg: string) => void }) {
   const data = useLedger();
   const svc = useService();
   const { error, busy, run } = useAction();

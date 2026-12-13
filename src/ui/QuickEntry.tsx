@@ -13,11 +13,11 @@ import {
   useService,
 } from './common';
 
-type Mode = 'expense' | 'income' | 'transfer';
+type Mode = 'expense' | 'income' | 'transfer' | 'refund';
 const LAST_ACCOUNT_KEY = 'fg.lastExpenseAccount';
 const DEV = new URLSearchParams(location.search).has('dev');
 
-/** 快速記帳抽屜：支出／收入／轉帳。 */
+/** 快速記帳抽屜：支出（含信用卡分期）／收入／轉帳／退款。 */
 export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: string) => void }) {
   const data = useLedger();
   const bal = useBalances();
@@ -38,6 +38,8 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
   const [toAccountId, setToAccountId] = useState<string | undefined>(cashLike[1]?.id);
   const [date, setDate] = useState(svc.today());
   const [memo, setMemo] = useState('');
+  const [installments, setInstallments] = useState(false);
+  const [count, setCount] = useState('3');
 
   // 開發模式：記錄從開啟到送出的秒數與點擊次數
   const openedAt = useRef(performance.now());
@@ -52,6 +54,8 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
   const account = accounts.find((a) => a.id === accountId);
   const envName = spendEnvs.find((e) => e.id === envelopeId)?.name ?? '未分配';
   const amt = parseAmount(amount);
+  const n = Number.parseInt(count, 10) || 0;
+  const isInstallment = mode === 'expense' && installments && account?.kind === 'credit_card';
 
   if (accounts.length === 0) {
     return (
@@ -65,9 +69,15 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
     const memoOrUndef = memo.trim() || undefined;
     const ok = await run(async () => {
       if (!accountId) throw new Error('請選擇帳戶');
-      if (mode === 'expense') {
+      if (mode === 'expense' && isInstallment) {
+        if (!envelopeId) throw new Error('分期消費請選擇用途分帳');
+        await svc.installmentPurchase({ cardAccountId: accountId, envelopeId, total: amt, count: n, date, memo: memoOrUndef });
+        localStorage.setItem(LAST_ACCOUNT_KEY, accountId);
+      } else if (mode === 'expense') {
         await svc.expense({ accountId, envelopeId, amount: amt, date, memo: memoOrUndef });
         localStorage.setItem(LAST_ACCOUNT_KEY, accountId);
+      } else if (mode === 'refund') {
+        await svc.refund({ accountId, envelopeId, amount: amt, date, memo: memoOrUndef });
       } else if (mode === 'income') {
         await svc.income({ accountId, amount: amt, date, memo: memoOrUndef });
       } else {
@@ -80,11 +90,15 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
       const secs = ((performance.now() - openedAt.current) / 1000).toFixed(1);
       console.info(`[quick-entry] ${secs}s, ${clicks.current} taps`);
     }
-    const label = mode === 'expense' ? `已記下${envName} $${amt.toLocaleString()}` : mode === 'income' ? `收入 $${amt.toLocaleString()} 已入帳` : `已轉帳 $${amt.toLocaleString()}`;
+    const label = isInstallment
+      ? `已記下分期 ${amt.toLocaleString()}（${n} 期），每期入帳時才占用${envName}預算`
+      : mode === 'refund'
+        ? `退款 ${amt.toLocaleString()} 已入帳`
+        : mode === 'expense' ? `已記下${envName} ${amt.toLocaleString()}` : mode === 'income' ? `收入 $${amt.toLocaleString()} 已入帳` : `已轉帳 $${amt.toLocaleString()}`;
     onSaved(DEV ? `${label}（${((performance.now() - openedAt.current) / 1000).toFixed(1)}s／${clicks.current} 次點擊）` : label);
   }
 
-  const accountChoices = mode === 'expense' ? accounts : cashLike;
+  const accountChoices = mode === 'expense' || mode === 'refund' ? accounts : cashLike;
 
   return (
     <Sheet onClose={onClose}>
@@ -94,6 +108,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
             ['expense', '支出'],
             ['income', '收入'],
             ['transfer', '轉帳'],
+            ['refund', '退款'],
           ] as const
         ).map(([m, label]) => (
           <button
@@ -101,7 +116,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
             className={mode === m ? 'active' : ''}
             onClick={() => {
               setMode(m);
-              if (m !== 'expense' && account?.kind === 'credit_card') setAccountId(cashLike[0]?.id);
+              if (m !== 'expense' && m !== 'refund' && account?.kind === 'credit_card') setAccountId(cashLike[0]?.id);
             }}
           >
             {label}
@@ -112,9 +127,9 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
       <label className="field-label" htmlFor="qe-amount">金額</label>
       <AmountInput id="qe-amount" value={amount} onChange={setAmount} autoFocus />
 
-      {mode === 'expense' && (
+      {(mode === 'expense' || mode === 'refund') && (
         <>
-          <div className="field-label">支出用途</div>
+          <div className="field-label">{mode === 'refund' ? '退回哪個用途' : '支出用途'}</div>
           <div className="chips">
             {spendEnvs.map((e) => (
               <Chip key={e.id} active={envelopeId === e.id} onClick={() => setEnvelopeId(e.id)}>
@@ -153,8 +168,37 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
       )}
 
       {mode === 'expense' && account?.kind === 'credit_card' && (
+        <>
+          <div className="chips">
+            <Chip active={!installments} onClick={() => setInstallments(false)}>
+              一次付清
+            </Chip>
+            <Chip active={installments} onClick={() => setInstallments(true)}>
+              分期
+            </Chip>
+            {installments && (
+              <label className="inline-count">
+                <input inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))} /> 期
+              </label>
+            )}
+          </div>
+          {isInstallment ? (
+            <p className="hint">
+              每期約 ${Math.floor(amt / Math.max(n, 1)).toLocaleString()}，在每期帳單入帳那週才占用【{envName}】預算；購買當下和之後繳卡費都不會再扣。
+              {!account.card?.statementDay && ' 請先到「帳戶卡費」設定這張卡的結帳日。'}
+            </p>
+          ) : (
+            <p className="hint">
+              刷卡當下會占用【{envName}】預算 ${amt.toLocaleString()}，並移入【{account.name}】待繳卡費準備。之後繳卡費不會再扣一次預算。
+            </p>
+          )}
+        </>
+      )}
+      {mode === 'refund' && (
         <p className="hint">
-          刷卡當下會占用【{envName}】預算 ${amt.toLocaleString()}，並移入【{account.name}】待繳卡費準備。之後繳卡費不會再扣一次預算。
+          {account?.kind === 'credit_card'
+            ? `卡債減少 ${amt.toLocaleString()}，預算還回【${envName}】。分期消費的退款請到「帳戶卡費」的分期項目處理。`
+            : `退款存入【${account?.name ?? ''}】，預算還回【${envName}】。`}
         </p>
       )}
 
@@ -171,7 +215,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
 
       <ErrorText error={error} />
       <button className="primary block" disabled={busy || amt <= 0} onClick={save}>
-        儲存這筆{mode === 'expense' ? '支出' : mode === 'income' ? '收入' : '轉帳'}
+        儲存這筆{mode === 'expense' ? (isInstallment ? '分期' : '支出') : mode === 'income' ? '收入' : mode === 'refund' ? '退款' : '轉帳'}
       </button>
     </Sheet>
   );

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { openingBalanceOf } from '../core/edit';
-import { reserveEnvelopeFor } from '../core/ledger';
+import { CardPanel } from './Cards';
 import type { AccountKind } from '../core/types';
 import {
   ACCOUNT_ICON,
@@ -67,81 +67,11 @@ export function Accounts() {
 
       <Card title="信用卡">
         {cards.length === 0 && <p className="muted">尚未新增信用卡。</p>}
-        {cards.map((c) => {
-          const debt = -(bal.account.get(c.id) ?? 0);
-          const reserve = bal.envelope.get(reserveEnvelopeFor(data, c.id).id) ?? 0;
-          return (
-            <div key={c.id} className="card-block">
-              <div className="card-head">
-                <h3>💳 {c.name}</h3>
-                <button className="link" onClick={() => setEditingId(c.id)}>
-                  修改
-                </button>
-              </div>
-              <div className="debt-grid">
-                <span>目前欠款</span>
-                <Money value={debt} className="debt" />
-                <span>待繳卡費準備</span>
-                <Money value={reserve} />
-              </div>
-              <p className="muted small">本期待繳、分期與未來應付將在 Week 02 依結帳日規則加入。</p>
-              {debt > 0 && <PayCard cardId={c.id} debt={debt} reserve={reserve} />}
-            </div>
-          );
-        })}
+        {cards.map((c) => (
+          <CardPanel key={c.id} card={c} onEdit={() => setEditingId(c.id)} />
+        ))}
       </Card>
     </>
-  );
-}
-
-function PayCard({ cardId, debt, reserve }: { cardId: string; debt: number; reserve: number }) {
-  const data = useLedger();
-  const svc = useService();
-  const { error, busy, run } = useAction();
-  const cashLike = data.accounts.filter((a) => !a.archivedAt && a.kind !== 'credit_card');
-  const [open, setOpen] = useState(false);
-  const [from, setFrom] = useState(cashLike.find((a) => a.kind === 'bank')?.id ?? cashLike[0]?.id);
-  const [amount, setAmount] = useState(String(Math.min(debt, reserve) || debt));
-  const card = data.accounts.find((a) => a.id === cardId)!;
-  const fromName = cashLike.find((a) => a.id === from)?.name ?? '';
-
-  if (!open) {
-    return (
-      <button className="primary block" onClick={() => setOpen(true)}>
-        繳交卡費（清償欠款）
-      </button>
-    );
-  }
-  return (
-    <div className="inline-form">
-      <div className="chips">
-        {cashLike.map((a) => (
-          <Chip key={a.id} active={from === a.id} onClick={() => setFrom(a.id)}>
-            {ACCOUNT_ICON[a.kind]} {a.name}
-          </Chip>
-        ))}
-      </div>
-      <AmountInput value={amount} onChange={setAmount} />
-      <p className="hint">
-        從【{fromName}】轉出 ${parseAmount(amount).toLocaleString()} 清償【{card.name}】，這筆<strong>不會</strong>重複扣除用途預算。
-      </p>
-      <ErrorText error={error} />
-      <div className="row">
-        <button className="secondary" onClick={() => setOpen(false)}>
-          取消
-        </button>
-        <button
-          className="primary"
-          disabled={busy || !from || parseAmount(amount) <= 0}
-          onClick={async () => {
-            if (await run(() => svc.payCard({ fromAccountId: from!, cardAccountId: cardId, amount: parseAmount(amount) })))
-              setOpen(false);
-          }}
-        >
-          確認繳款
-        </button>
-      </div>
-    </div>
   );
 }
 

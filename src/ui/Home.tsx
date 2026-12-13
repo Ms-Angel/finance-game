@@ -8,6 +8,7 @@ import { Wardrobe } from './Character';
 import { greeting } from '../game/profile';
 import { DEFAULT_APPEARANCE } from '../game/catalog';
 import { EditTransaction, KIND_LABEL } from './EditTransaction';
+import { WeekCard } from './Week';
 
 export function Home({
   onNavigate,
@@ -97,7 +98,10 @@ export function Home({
           </button>
         </Card>
       ) : (
-        <RecentTransactions onQuickAdd={onQuickAdd} onToast={onToast} />
+        <>
+          <WeekCard onNavigate={() => onNavigate('envelopes')} />
+          <RecentTransactions onQuickAdd={onQuickAdd} onToast={onToast} />
+        </>
       )}
     </>
   );
@@ -137,7 +141,7 @@ function RecentTransactions({ onQuickAdd, onToast }: { onQuickAdd: () => void; o
                     {t.date.slice(5)}｜{detail}
                   </small>
                 </div>
-                <Money value={t.kind === 'expense' ? -Math.abs(main.amount) : Math.abs(main.amount)} />
+                <Money value={OUTFLOW.has(t.kind) ? -Math.abs(main.amount) : Math.abs(main.amount)} />
               </button>
             </li>
           );
@@ -156,6 +160,8 @@ function RecentTransactions({ onQuickAdd, onToast }: { onQuickAdd: () => void; o
     </Card>
   );
 }
+
+const OUTFLOW = new Set<Transaction['kind']>(['expense', 'installment_purchase', 'installment_bill']);
 
 function formatToday(date: string) {
   const w = '日一二三四五六'[new Date(`${date}T12:00:00Z`).getUTCDay()];

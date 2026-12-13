@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import type { EnvelopeKind } from '../core/types';
+import type { Envelope, EnvelopeKind } from '../core/types';
 import { AmountInput, Card, ErrorText, Money, parseAmount, useAction, useBalances, useLedger, useService } from './common';
+import { GoalsCard } from './Goals';
+import { BudgetEditor, budgetText } from './Week';
 
 const KIND_LABEL: Record<EnvelopeKind, string> = {
   spending: '用途',
@@ -15,7 +17,13 @@ export function Envelopes() {
   const data = useLedger();
   const bal = useBalances();
   const envs = data.envelopes.filter((e) => !e.archivedAt);
-  const normal = envs.filter((e) => e.kind !== 'card_reserve');
+  // 有儲蓄目標設定的分帳顯示在「儲蓄目標」卡片；舊版建立、沒有目標設定的目標分帳仍列在這裡
+  const goalEnvIds = new Set(data.goals.filter((g) => !g.archivedAt).map((g) => g.envelopeId));
+  const normal = envs.filter((e) => e.kind !== 'card_reserve' && !goalEnvIds.has(e.id));
+  const svc = useService();
+  const period = svc.currentPeriod();
+  const [budgetFor, setBudgetFor] = useState<Envelope | null>(null);
+  const { error: fixError, run: runFix } = useAction();
   const reserves = envs.filter((e) => e.kind === 'card_reserve');
 
   return (
@@ -40,16 +48,39 @@ export function Envelopes() {
       <Card title="分帳" action={<AddEnvelope />}>
         {normal.length === 0 && <p className="muted">還沒有分帳。新增「餐費」「日用」等用途吧。</p>}
         <ul className="list">
-          {normal.map((e) => (
-            <li key={e.id}>
-              <span>
-                {e.name} <small className="tag">{KIND_LABEL[e.kind]}</small>
-              </span>
-              <Money value={bal.envelope.get(e.id) ?? 0} />
-            </li>
-          ))}
+          {normal.map((e) => {
+            const v = bal.envelope.get(e.id) ?? 0;
+            const bt = budgetText(data.budgetRules, e.id, period.start);
+            return (
+              <li key={e.id} className="env-row">
+                <span>
+                  {e.name} <small className="tag">{KIND_LABEL[e.kind]}</small>
+                  {e.kind === 'spending' && (
+                    <button className="link small" onClick={() => setBudgetFor(e)}>
+                      {bt || '設定預算'}
+                    </button>
+                  )}
+                </span>
+                <span className="env-right">
+                  <Money value={v} />
+                  {v < 0 && (
+                    <button
+                      className="link small"
+                      onClick={() => runFix(() => svc.allocate({ toEnvelopeId: e.id, amount: -v, memo: '補足缺口' }))}
+                    >
+                      從未分配補足
+                    </button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
         </ul>
+        <ErrorText error={fixError} />
       </Card>
+
+      <GoalsCard />
+      {budgetFor && <BudgetEditor envelope={budgetFor} onClose={() => setBudgetFor(null)} />}
 
       {reserves.length > 0 && (
         <Card title="待繳卡費準備（刷卡時自動移入）">
@@ -161,7 +192,6 @@ function AddEnvelope() {
       <select value={kind} onChange={(e) => setKind(e.target.value as EnvelopeKind)}>
         <option value="spending">用途</option>
         <option value="piggy">無目的撲滿</option>
-        <option value="goal">儲蓄目標</option>
       </select>
       <ErrorText error={error} />
       <div className="row">

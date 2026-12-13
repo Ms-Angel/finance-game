@@ -4,6 +4,7 @@ import { formatMoney } from '../core/money';
 import { requestPersistentStorage, type PersistStatus } from '../storage/dexieRepository';
 import { Card, ErrorText, useAction, useLedger, useProfile, useService } from './common';
 import { summarizeProfile } from '../game/profile';
+import { WeekStartSetting } from './Week';
 
 const LAST_EXPORT_KEY = 'fg.lastExportAt';
 
@@ -20,6 +21,8 @@ export function Settings() {
   return (
     <>
       <h1 className="page-title">設定與資料管理</h1>
+
+      <WeekStartSetting />
 
       <Card title="資料安全狀態">
         <dl className="kv">
