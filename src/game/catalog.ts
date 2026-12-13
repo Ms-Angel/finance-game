@@ -3,44 +3,42 @@ import type { AppearancePart, FurnitureSlot } from './types';
 /**
  * 商品與外觀目錄。
  * ID 一經發布就不改名、不重用；名稱、顏色可以隨美術定稿調整。
- * 目前外觀用程式畫的示意圖，正式圖層到位後由 asset-manifest 對應同一組 ID。
+ * 正式圖層的對應在 characterArt.ts。
  */
 
 export interface AppearanceOption {
   id: string;
   label: string;
-  /** 膚色專用：示意圖用的皮膚顏色與陰影。正式版改為色票換色表。 */
+  /** 膚色專用：選項上的色票圓點。實際換色依 skinPalette.json。 */
   color?: string;
-  shade?: string;
 }
 
+/**
+ * 首版目標 4 髮／4 膚／3 眼／3 鼻／3 嘴。
+ * 目前只列出已有正式圖層的款式（第六輪小樣），新款到位後依序補上 hair_03、eyes_03…。
+ */
 export const APPEARANCE: Record<AppearancePart, AppearanceOption[]> = {
   hair: [
     { id: 'hair_01', label: '蓬鬆短髮' },
-    { id: 'hair_02', label: '齊肩髮' },
-    { id: 'hair_03', label: '低馬尾' },
-    { id: 'hair_04', label: '長直髮' },
+    { id: 'hair_02', label: '及肩捲髮' },
   ],
   skin: [
-    { id: 'skin_01', label: '白皙', color: '#fbe3cf', shade: '#efc5a8' },
-    { id: 'skin_02', label: '自然', color: '#f2cda8', shade: '#e0ae84' },
-    { id: 'skin_03', label: '小麥', color: '#d9a273', shade: '#c08658' },
-    { id: 'skin_04', label: '深棕', color: '#a4693f', shade: '#86522e' },
+    { id: 'skin_01', label: '暖白', color: '#FADAC2' },
+    { id: 'skin_03', label: '自然', color: '#E8B894' },
+    { id: 'skin_02', label: '小麥', color: '#CC9670' },
+    { id: 'skin_04', label: '可可', color: '#8E5B3E' },
   ],
   eyes: [
     { id: 'eyes_01', label: '圓眼' },
     { id: 'eyes_02', label: '杏眼' },
-    { id: 'eyes_03', label: '瞇瞇眼' },
   ],
   nose: [
     { id: 'nose_01', label: '小點鼻' },
-    { id: 'nose_02', label: '圓鼻' },
-    { id: 'nose_03', label: '小勾鼻' },
+    { id: 'nose_02', label: '小巧鼻' },
   ],
   mouth: [
     { id: 'mouth_01', label: '微笑' },
     { id: 'mouth_02', label: '貓咪嘴' },
-    { id: 'mouth_03', label: '小圓嘴' },
   ],
 };
 
@@ -54,7 +52,7 @@ export const PART_LABEL: Record<AppearancePart, string> = {
 
 export const DEFAULT_APPEARANCE = {
   hairId: 'hair_01',
-  skinId: 'skin_02',
+  skinId: 'skin_03',
   eyesId: 'eyes_01',
   noseId: 'nose_01',
   mouthId: 'mouth_01',

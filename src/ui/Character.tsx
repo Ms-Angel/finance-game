@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { APPEARANCE, DEFAULT_APPEARANCE, PART_LABEL } from '../game/catalog';
 import { greeting, NICKNAME_MAX, nicknameLength, partKey } from '../game/profile';
 import type { Appearance, AppearancePart } from '../game/types';
 import { Avatar } from './Avatar';
+import { preloadAll } from '../game/characterArt';
 import { Chip, ErrorText, Sheet, useAction, useProfile, useService } from './common';
 
 const FACE_PARTS: AppearancePart[] = ['eyes', 'nose', 'mouth'];
@@ -18,6 +19,7 @@ function AppearancePicker({
   onChange: (a: Appearance) => void;
 }) {
   const [part, setPart] = useState<AppearancePart>(parts[0]);
+  useEffect(preloadAll, []);
   const current = parts.includes(part) ? part : parts[0];
   const isFace = FACE_PARTS.includes(current);
   const key = partKey(current);

@@ -1,0 +1,60 @@
+{
+  "source": {
+    "base": "#FADAC2",
+    "shadow_mid": "#F3C8A8",
+    "shadow_deep": "#E3AF8C",
+    "blush": "#F4B8A8",
+    "highlight": "#FDE7D4",
+    "outline": "#623026"
+  },
+  "skins": {
+    "skin_01": {
+      "label": "暖白膚色（Skin A 基準）",
+      "swatch": "#FADAC2",
+      "map": {
+        "#FADAC2": "#FADAC2",
+        "#F3C8A8": "#F3C8A8",
+        "#E3AF8C": "#E3AF8C",
+        "#F4B8A8": "#F4B8A8",
+        "#FDE7D4": "#FDE7D4",
+        "#623026": "#623026"
+      }
+    },
+    "skin_02": {
+      "label": "小麥暖棕（Skin B 驗證用）",
+      "swatch": "#CC9670",
+      "map": {
+        "#FADAC2": "#CC9670",
+        "#F3C8A8": "#BA825E",
+        "#E3AF8C": "#A46C4C",
+        "#F4B8A8": "#C6846C",
+        "#FDE7D4": "#D8A680",
+        "#623026": "#4E261E"
+      }
+    },
+    "skin_03": {
+      "label": "自然健康膚色",
+      "swatch": "#E8B894",
+      "map": {
+        "#FADAC2": "#E8B894",
+        "#F3C8A8": "#D8A27C",
+        "#E3AF8C": "#C28B66",
+        "#F4B8A8": "#DC9B88",
+        "#FDE7D4": "#F2C9A8",
+        "#623026": "#582C22"
+      }
+    },
+    "skin_04": {
+      "label": "深暖可可膚色",
+      "swatch": "#8E5B3E",
+      "map": {
+        "#FADAC2": "#8E5B3E",
+        "#F3C8A8": "#7A4A30",
+        "#E3AF8C": "#643A24",
+        "#F4B8A8": "#985644",
+        "#FDE7D4": "#A46E4E",
+        "#623026": "#3B1C14"
+      }
+    }
+  }
+}

@@ -29,7 +29,7 @@ async function phoneCaseLedger() {
   return { data: structuredClone(svc.snapshot), cashId: cash.id };
 }
 
-const MY_LOOK = { hairId: 'hair_03', skinId: 'skin_04', eyesId: 'eyes_02', noseId: 'nose_03', mouthId: 'mouth_02' };
+const MY_LOOK = { hairId: 'hair_02', skinId: 'skin_04', eyesId: 'eyes_02', noseId: 'nose_02', mouthId: 'mouth_02' };
 
 describe('升級：v0.2 的 IndexedDB 帳本升到 v0.3', () => {
   it('期初 1,000、午餐 80、餘額 920：建立角色並重開後直接進小屋，兩筆紀錄與餘額都保留', async () => {

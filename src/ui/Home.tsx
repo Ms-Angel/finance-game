@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { activeTransactions } from '../core/ledger';
 import type { Transaction } from '../core/types';
 import type { Tab } from './App';
@@ -26,6 +26,12 @@ export function Home({
   const negatives = data.envelopes.filter((e) => (bal.envelope.get(e.id) ?? 0) < 0);
   const profile = useProfile();
   const [wardrobe, setWardrobe] = useState(false);
+  const [happy, setHappy] = useState(false);
+  useEffect(() => {
+    if (!happy) return;
+    const t = setTimeout(() => setHappy(false), 1500);
+    return () => clearTimeout(t);
+  }, [happy]);
 
   return (
     <>
@@ -64,7 +70,14 @@ export function Home({
       <div className="stage" aria-label="角色小屋（美術素材待交付）">
         <div className="stage-placeholder">
           <p className="greeting">{greeting(profile?.nickname ?? '')}</p>
-          <Avatar appearance={profile?.appearance ?? DEFAULT_APPEARANCE} className="stage-avatar" title="我的角色" />
+          <button className="avatar-btn" aria-label="摸摸角色" onClick={() => setHappy(true)}>
+            <Avatar
+              appearance={profile?.appearance ?? DEFAULT_APPEARANCE}
+              expr={happy ? 'happy' : 'normal'}
+              className="stage-avatar"
+              title="我的角色"
+            />
+          </button>
           <p>{hasAccounts ? '今天也一起顧好荷包吧！' : '先建立第一個帳戶，我們就開始囉。'}</p>
         </div>
         <div className="stage-actions">

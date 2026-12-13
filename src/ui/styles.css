@@ -705,3 +705,23 @@ button.link.danger {
   height: 58%;
   width: auto;
 }
+.avatar {
+  display: block;
+}
+.avatar-pixel {
+  image-rendering: pixelated;
+}
+.stage-avatar {
+  cursor: pointer;
+}
+.avatar-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  height: 58%;
+  aspect-ratio: 3 / 4;
+}
+.stage-placeholder .avatar-btn .stage-avatar {
+  height: 100%;
+  width: 100%;
+}
