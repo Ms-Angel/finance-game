@@ -1,0 +1,250 @@
+import { createBackup, type BackupFile } from '../core/backup';
+import {
+  makeAllocation,
+  makeCardPayment,
+  makeExpense,
+  makeIncome,
+  makeOpeningBalance,
+  makeTransfer,
+  type TxBase,
+} from '../core/ledger';
+import { FinanceError, taipeiDate } from '../core/money';
+import {
+  SCHEMA_VERSION,
+  type Account,
+  type AccountKind,
+  type Envelope,
+  type EnvelopeKind,
+  type LedgerData,
+  type Transaction,
+} from '../core/types';
+import type { LedgerRepository } from '../storage/repository';
+
+export interface Clock {
+  now(): Date;
+}
+
+export const systemClock: Clock = { now: () => new Date() };
+
+const newId = () => crypto.randomUUID();
+
+export function emptyLedger(now: string): LedgerData {
+  return {
+    meta: {
+      id: newId(),
+      schemaVersion: SCHEMA_VERSION,
+      createdAt: now,
+      lastModifiedAt: now,
+      timezone: 'Asia/Taipei',
+    },
+    accounts: [],
+    envelopes: [],
+    transactions: [],
+  };
+}
+
+type Listener = (data: LedgerData) => void;
+
+/**
+ * 帳本服務：串接財務核心與儲存層。
+ * 每個動作先在記憶體中用核心函式驗證，成功後一次寫入儲存層，再通知畫面。
+ */
+export class LedgerService {
+  private data!: LedgerData;
+  private listeners = new Set<Listener>();
+
+  constructor(
+    private repo: LedgerRepository,
+    private clock: Clock = systemClock,
+    private appVersion = '0.1.0',
+  ) {}
+
+  async init(): Promise<LedgerData> {
+    const loaded = await this.repo.load();
+    if (loaded) {
+      this.data = loaded;
+    } else {
+      this.data = emptyLedger(this.nowIso());
+      await this.repo.commit({ meta: this.data.meta });
+    }
+    return this.data;
+  }
+
+  get snapshot(): LedgerData {
+    return this.data;
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private nowIso() {
+    return this.clock.now().toISOString();
+  }
+
+  today() {
+    return taipeiDate(this.clock.now());
+  }
+
+  private base(date?: string, memo?: string): TxBase {
+    return { id: newId(), date: date ?? this.today(), memo, now: this.nowIso() };
+  }
+
+  private async apply(change: {
+    accounts?: Account[];
+    envelopes?: Envelope[];
+    transactions?: Transaction[];
+  }) {
+    const meta = { ...this.data.meta, lastModifiedAt: this.nowIso() };
+    await this.repo.commit({ meta, ...change });
+    const merge = <T extends { id: string }>(list: T[], items?: T[]) => {
+      if (!items?.length) return list;
+      const map = new Map(list.map((x) => [x.id, x]));
+      for (const it of items) map.set(it.id, it);
+      return [...map.values()];
+    };
+    this.data = {
+      meta,
+      accounts: merge(this.data.accounts, change.accounts),
+      envelopes: merge(this.data.envelopes, change.envelopes),
+      transactions: merge(this.data.transactions, change.transactions),
+    };
+    this.listeners.forEach((fn) => fn(this.data));
+  }
+
+  // ── 帳戶與分帳 ──
+
+  async addAccount(p: { name: string; kind: AccountKind; openingBalance?: number }) {
+    const name = p.name.trim();
+    if (!name) throw new FinanceError('請輸入帳戶名稱');
+    const now = this.nowIso();
+    const account: Account = {
+      id: newId(),
+      name,
+      kind: p.kind,
+      order: this.data.accounts.length,
+      createdAt: now,
+    };
+    const envelopes: Envelope[] = [];
+    if (p.kind === 'credit_card') {
+      envelopes.push({
+        id: newId(),
+        name: `${name} 待繳卡費`,
+        kind: 'card_reserve',
+        order: this.data.envelopes.length,
+        createdAt: now,
+        cardAccountId: account.id,
+      });
+    }
+    const transactions: Transaction[] = [];
+    if (p.openingBalance) {
+      const draft: LedgerData = {
+        ...this.data,
+        accounts: [...this.data.accounts, account],
+        envelopes: [...this.data.envelopes, ...envelopes],
+      };
+      transactions.push(
+        makeOpeningBalance(draft, this.base(undefined, '期初餘額'), {
+          accountId: account.id,
+          amount: p.openingBalance,
+        }),
+      );
+    }
+    await this.apply({ accounts: [account], envelopes, transactions });
+    return account;
+  }
+
+  async addEnvelope(p: { name: string; kind?: EnvelopeKind }) {
+    const name = p.name.trim();
+    if (!name) throw new FinanceError('請輸入分帳名稱');
+    const kind = p.kind ?? 'spending';
+    if (kind === 'card_reserve') throw new FinanceError('待繳卡費準備會在新增信用卡時自動建立');
+    const env: Envelope = {
+      id: newId(),
+      name,
+      kind,
+      order: this.data.envelopes.length,
+      createdAt: this.nowIso(),
+    };
+    await this.apply({ envelopes: [env] });
+    return env;
+  }
+
+  // ── 交易 ──
+
+  async income(p: { accountId: string; amount: number; date?: string; memo?: string }) {
+    const tx = makeIncome(this.data, this.base(p.date, p.memo), p);
+    await this.apply({ transactions: [tx] });
+    return tx;
+  }
+
+  async expense(p: {
+    accountId: string;
+    amount: number;
+    envelopeId?: string;
+    date?: string;
+    memo?: string;
+  }) {
+    const tx = makeExpense(this.data, this.base(p.date, p.memo), p);
+    await this.apply({ transactions: [tx] });
+    return tx;
+  }
+
+  async transfer(p: {
+    fromAccountId: string;
+    toAccountId: string;
+    amount: number;
+    date?: string;
+    memo?: string;
+  }) {
+    const tx = makeTransfer(this.data, this.base(p.date, p.memo), p);
+    await this.apply({ transactions: [tx] });
+    return tx;
+  }
+
+  async allocate(p: {
+    fromEnvelopeId?: string;
+    toEnvelopeId?: string;
+    amount: number;
+    date?: string;
+    memo?: string;
+  }) {
+    const tx = makeAllocation(this.data, this.base(p.date, p.memo), p);
+    await this.apply({ transactions: [tx] });
+    return tx;
+  }
+
+  async payCard(p: {
+    fromAccountId: string;
+    cardAccountId: string;
+    amount: number;
+    date?: string;
+    memo?: string;
+  }) {
+    const tx = makeCardPayment(this.data, this.base(p.date, p.memo), p);
+    await this.apply({ transactions: [tx] });
+    return tx;
+  }
+
+  /** 刪除交易（軟刪除，保留紀錄）。 */
+  async deleteTransaction(id: string) {
+    const tx = this.data.transactions.find((t) => t.id === id);
+    if (!tx || tx.deletedAt) throw new FinanceError('找不到這筆交易');
+    const now = this.nowIso();
+    await this.apply({ transactions: [{ ...tx, deletedAt: now, updatedAt: now }] });
+  }
+
+  // ── 備份 ──
+
+  async exportBackup(): Promise<BackupFile> {
+    return createBackup(this.data, { appVersion: this.appVersion, now: this.nowIso() });
+  }
+
+  /** 以已通過 inspectBackup 檢查的備份整份取代本機資料。 */
+  async restore(backup: BackupFile) {
+    await this.repo.replaceAll(backup.data);
+    this.data = structuredClone(backup.data);
+    this.listeners.forEach((fn) => fn(this.data));
+  }
+}

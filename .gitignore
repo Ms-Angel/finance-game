@@ -1,0 +1,22 @@
+# 相依套件與建置產物
+node_modules/
+dist/
+dev-dist/
+coverage/
+*.tsbuildinfo
+*.local
+
+# 真實財務資料與備份檔：一律不得提交
+finance-game-backup*.json
+*backup*.json
+backups/
+real-data/
+private/
+*.real.json
+
+# 編輯器與系統
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

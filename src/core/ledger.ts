@@ -1,0 +1,306 @@
+import { assertPositiveInt, assertInt, FinanceError, isDateString } from './money';
+import type {
+  Account,
+  Envelope,
+  LedgerData,
+  Posting,
+  Transaction,
+  TransactionKind,
+} from './types';
+
+// ───────────────────────── 餘額計算 ─────────────────────────
+
+export interface Balances {
+  /** 每個帳戶的餘額；信用卡為負數代表欠款 */
+  account: Map<string, number>;
+  /** 每個分帳的餘額（含待繳卡費準備） */
+  envelope: Map<string, number>;
+  /** 現金與銀行帳戶合計 */
+  cashTotal: number;
+  /** 所有分帳合計（含待繳卡費準備） */
+  envelopeTotal: number;
+  /** 待繳卡費準備合計 */
+  cardReserveTotal: number;
+  /** 未分配 ＝ 現金與銀行合計 − 所有分帳合計 */
+  unassigned: number;
+  /** 信用卡負債合計（正數表示欠多少） */
+  cardDebt: number;
+}
+
+export function isCashLike(a: Account): boolean {
+  return a.kind === 'cash' || a.kind === 'bank';
+}
+
+export function activeTransactions(txs: Transaction[]): Transaction[] {
+  return txs.filter((t) => !t.deletedAt);
+}
+
+export function computeBalances(
+  data: Pick<LedgerData, 'accounts' | 'envelopes' | 'transactions'>,
+): Balances {
+  const account = new Map<string, number>();
+  const envelope = new Map<string, number>();
+  for (const a of data.accounts) account.set(a.id, 0);
+  for (const e of data.envelopes) envelope.set(e.id, 0);
+
+  for (const tx of activeTransactions(data.transactions)) {
+    for (const p of tx.postings) {
+      if (p.accountId) account.set(p.accountId, (account.get(p.accountId) ?? 0) + p.amount);
+      if (p.envelopeId) envelope.set(p.envelopeId, (envelope.get(p.envelopeId) ?? 0) + p.amount);
+    }
+  }
+
+  let cashTotal = 0;
+  let cardDebt = 0;
+  for (const a of data.accounts) {
+    const bal = account.get(a.id) ?? 0;
+    if (isCashLike(a)) cashTotal += bal;
+    else if (a.kind === 'credit_card') cardDebt += -bal;
+  }
+  let envelopeTotal = 0;
+  let cardReserveTotal = 0;
+  for (const e of data.envelopes) {
+    const bal = envelope.get(e.id) ?? 0;
+    envelopeTotal += bal;
+    if (e.kind === 'card_reserve') cardReserveTotal += bal;
+  }
+  return {
+    account,
+    envelope,
+    cashTotal,
+    envelopeTotal,
+    cardReserveTotal,
+    unassigned: cashTotal - envelopeTotal,
+    cardDebt,
+  };
+}
+
+// ───────────────────────── 交易建立 ─────────────────────────
+
+export interface TxBase {
+  id: string;
+  date: string;
+  memo?: string;
+  now: string;
+}
+
+function findAccount(data: LedgerData, id: string): Account {
+  const a = data.accounts.find((x) => x.id === id);
+  if (!a) throw new FinanceError('找不到帳戶');
+  if (a.archivedAt) throw new FinanceError(`帳戶「${a.name}」已封存`);
+  return a;
+}
+
+function findEnvelope(data: LedgerData, id: string): Envelope {
+  const e = data.envelopes.find((x) => x.id === id);
+  if (!e) throw new FinanceError('找不到分帳');
+  if (e.archivedAt) throw new FinanceError(`分帳「${e.name}」已封存`);
+  return e;
+}
+
+export function reserveEnvelopeFor(data: LedgerData, cardAccountId: string): Envelope {
+  const e = data.envelopes.find((x) => x.kind === 'card_reserve' && x.cardAccountId === cardAccountId);
+  if (!e) throw new FinanceError('找不到這張卡的待繳卡費準備');
+  return e;
+}
+
+function makeTx(base: TxBase, kind: TransactionKind, postings: Posting[]): Transaction {
+  if (!isDateString(base.date)) throw new FinanceError('日期格式錯誤');
+  const tx: Transaction = {
+    id: base.id,
+    date: base.date,
+    kind,
+    createdAt: base.now,
+    updatedAt: base.now,
+    postings: postings.filter((p) => p.amount !== 0),
+  };
+  if (base.memo?.trim()) tx.memo = base.memo.trim();
+  validateTransaction(tx);
+  return tx;
+}
+
+/** 收入：進入現金或銀行帳戶，成為未分配。 */
+export function makeIncome(
+  data: LedgerData,
+  base: TxBase,
+  p: { accountId: string; amount: number },
+): Transaction {
+  assertPositiveInt(p.amount);
+  const a = findAccount(data, p.accountId);
+  if (!isCashLike(a)) throw new FinanceError('收入只能存入現金或銀行帳戶');
+  return makeTx(base, 'income', [{ accountId: a.id, amount: p.amount }]);
+}
+
+/**
+ * 支出。
+ * - 現金／銀行：帳戶減少；有選分帳則分帳減少，否則由未分配支付。
+ * - 信用卡：卡債增加；用途分帳（或未分配）減少，同額移入該卡的待繳卡費準備。
+ *   刷卡當下即占用用途預算，之後繳卡費不再算一次支出。
+ */
+export function makeExpense(
+  data: LedgerData,
+  base: TxBase,
+  p: { accountId: string; amount: number; envelopeId?: string },
+): Transaction {
+  assertPositiveInt(p.amount);
+  const a = findAccount(data, p.accountId);
+  const postings: Posting[] = [{ accountId: a.id, amount: -p.amount }];
+  if (p.envelopeId) {
+    const e = findEnvelope(data, p.envelopeId);
+    if (e.kind === 'card_reserve') throw new FinanceError('不能直接從待繳卡費準備支出');
+    postings.push({ envelopeId: e.id, amount: -p.amount });
+  }
+  if (a.kind === 'credit_card') {
+    const reserve = reserveEnvelopeFor(data, a.id);
+    postings.push({ envelopeId: reserve.id, amount: p.amount });
+  }
+  return makeTx(base, 'expense', postings);
+}
+
+/** 帳戶間轉帳（現金、銀行之間）。不影響分帳與未分配。 */
+export function makeTransfer(
+  data: LedgerData,
+  base: TxBase,
+  p: { fromAccountId: string; toAccountId: string; amount: number },
+): Transaction {
+  assertPositiveInt(p.amount);
+  if (p.fromAccountId === p.toAccountId) throw new FinanceError('轉出與轉入帳戶不能相同');
+  const from = findAccount(data, p.fromAccountId);
+  const to = findAccount(data, p.toAccountId);
+  if (!isCashLike(from) || !isCashLike(to)) {
+    throw new FinanceError('轉帳只限現金與銀行帳戶；繳卡費請用「繳卡費」');
+  }
+  return makeTx(base, 'transfer', [
+    { accountId: from.id, amount: -p.amount },
+    { accountId: to.id, amount: p.amount },
+  ]);
+}
+
+/**
+ * 分配／調撥：未分配 → 分帳、分帳 → 分帳、分帳 → 未分配。
+ * fromEnvelopeId 或 toEnvelopeId 留空代表「未分配」。
+ * 來源必須有足夠可動用資金（F03）。
+ */
+export function makeAllocation(
+  data: LedgerData,
+  base: TxBase,
+  p: { fromEnvelopeId?: string; toEnvelopeId?: string; amount: number },
+): Transaction {
+  assertPositiveInt(p.amount);
+  if (!p.fromEnvelopeId && !p.toEnvelopeId) throw new FinanceError('請選擇分帳');
+  if (p.fromEnvelopeId === p.toEnvelopeId) throw new FinanceError('來源與目標不能相同');
+  const bal = computeBalances(data);
+  const postings: Posting[] = [];
+  if (p.fromEnvelopeId) {
+    const from = findEnvelope(data, p.fromEnvelopeId);
+    if (from.kind === 'card_reserve') {
+      throw new FinanceError('待繳卡費準備只能用於繳卡費');
+    }
+    const avail = bal.envelope.get(from.id) ?? 0;
+    if (avail < p.amount) throw new FinanceError(`「${from.name}」可動用只有 ${avail} 元`);
+    postings.push({ envelopeId: from.id, amount: -p.amount });
+  } else if (bal.unassigned < p.amount) {
+    throw new FinanceError(`未分配只有 ${bal.unassigned} 元`);
+  }
+  if (p.toEnvelopeId) {
+    const to = findEnvelope(data, p.toEnvelopeId);
+    if (to.kind === 'card_reserve') {
+      throw new FinanceError('待繳卡費準備由刷卡自動移入，不能手動分配');
+    }
+    postings.push({ envelopeId: to.id, amount: p.amount });
+  }
+  return makeTx(base, 'allocate', postings);
+}
+
+/**
+ * 繳卡費：銀行／現金減少、卡債減少、待繳卡費準備減少。清償，不算支出。
+ * 準備不足時（Week 01）拒絕並回報缺口；不足時的補足方式待規則確認。
+ */
+export function makeCardPayment(
+  data: LedgerData,
+  base: TxBase,
+  p: { fromAccountId: string; cardAccountId: string; amount: number },
+): Transaction {
+  assertPositiveInt(p.amount);
+  const from = findAccount(data, p.fromAccountId);
+  const card = findAccount(data, p.cardAccountId);
+  if (!isCashLike(from)) throw new FinanceError('請從現金或銀行帳戶繳款');
+  if (card.kind !== 'credit_card') throw new FinanceError('請選擇信用卡');
+  const bal = computeBalances(data);
+  const debt = -(bal.account.get(card.id) ?? 0);
+  if (p.amount > debt) throw new FinanceError(`這張卡目前只欠 ${debt} 元`);
+  const reserve = reserveEnvelopeFor(data, card.id);
+  const reserveBal = bal.envelope.get(reserve.id) ?? 0;
+  if (reserveBal < p.amount) {
+    throw new FinanceError(`待繳卡費準備只有 ${reserveBal} 元，缺口 ${p.amount - reserveBal} 元`);
+  }
+  return makeTx(base, 'card_payment', [
+    { accountId: from.id, amount: -p.amount },
+    { accountId: card.id, amount: p.amount },
+    { envelopeId: reserve.id, amount: -p.amount },
+  ]);
+}
+
+/**
+ * 期初餘額。
+ * - 現金／銀行：帳戶增加，成為未分配。
+ * - 信用卡（已有欠款）：卡債增加，並從未分配移入待繳卡費準備。
+ */
+export function makeOpeningBalance(
+  data: LedgerData,
+  base: TxBase,
+  p: { accountId: string; amount: number },
+): Transaction {
+  assertPositiveInt(p.amount);
+  const a = findAccount(data, p.accountId);
+  if (isCashLike(a)) {
+    return makeTx(base, 'opening_balance', [{ accountId: a.id, amount: p.amount }]);
+  }
+  const reserve = reserveEnvelopeFor(data, a.id);
+  return makeTx(base, 'opening_balance', [
+    { accountId: a.id, amount: -p.amount },
+    { envelopeId: reserve.id, amount: p.amount },
+  ]);
+}
+
+// ───────────────────────── 驗證 ─────────────────────────
+
+export function validateTransaction(tx: Transaction): void {
+  if (!tx.postings.length) throw new FinanceError('交易沒有任何分錄');
+  for (const p of tx.postings) {
+    assertInt(p.amount);
+    if (!!p.accountId === !!p.envelopeId) {
+      throw new FinanceError('每條分錄只能指定帳戶或分帳其中之一');
+    }
+  }
+}
+
+/** 檢查整份帳本的引用與金額是否有效，回傳錯誤訊息清單（空陣列代表通過）。 */
+export function validateLedger(data: Pick<LedgerData, 'accounts' | 'envelopes' | 'transactions'>): string[] {
+  const errors: string[] = [];
+  const accIds = new Set(data.accounts.map((a) => a.id));
+  const envIds = new Set(data.envelopes.map((e) => e.id));
+  if (accIds.size !== data.accounts.length) errors.push('帳戶 ID 重複');
+  if (envIds.size !== data.envelopes.length) errors.push('分帳 ID 重複');
+  const txIds = new Set<string>();
+  for (const tx of data.transactions) {
+    if (txIds.has(tx.id)) errors.push(`交易 ID 重複：${tx.id}`);
+    txIds.add(tx.id);
+    if (!isDateString(tx.date)) errors.push(`交易 ${tx.id} 日期格式錯誤`);
+    try {
+      validateTransaction(tx);
+    } catch (e) {
+      errors.push(`交易 ${tx.id}：${(e as Error).message}`);
+    }
+    for (const p of tx.postings ?? []) {
+      if (p.accountId && !accIds.has(p.accountId)) errors.push(`交易 ${tx.id} 指向不存在的帳戶`);
+      if (p.envelopeId && !envIds.has(p.envelopeId)) errors.push(`交易 ${tx.id} 指向不存在的分帳`);
+    }
+  }
+  for (const e of data.envelopes) {
+    if (e.kind === 'card_reserve' && (!e.cardAccountId || !accIds.has(e.cardAccountId))) {
+      errors.push(`待繳卡費準備「${e.name}」沒有對應的信用卡`);
+    }
+  }
+  return errors;
+}
