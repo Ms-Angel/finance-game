@@ -1,4 +1,5 @@
 import type { Account, Envelope, LedgerData, LedgerMeta, Transaction } from '../core/types';
+import type { GameProfile } from '../game/types';
 
 /**
  * 儲存層介面。財務核心與畫面只依賴這個介面，
@@ -14,12 +15,20 @@ export interface LedgerRepository {
     envelopes?: Envelope[];
     transactions?: Transaction[];
   }): Promise<void>;
-  /** 整份取代（匯入備份用）。全部成功或全部不寫入。 */
-  replaceAll(data: LedgerData): Promise<void>;
+  /**
+   * 整份取代（匯入備份用）。全部成功或全部不寫入。
+   * profile 為 undefined 時保留本機角色（舊版備份沒有角色資料）。
+   */
+  replaceAll(data: LedgerData, profile?: GameProfile | null): Promise<void>;
+  /** 讀出角色存檔；尚未建立角色時回傳 null。 */
+  loadProfile(): Promise<GameProfile | null>;
+  /** 寫入角色存檔，不影響帳本。 */
+  saveProfile(profile: GameProfile): Promise<void>;
 }
 
 export class MemoryRepository implements LedgerRepository {
   private data: LedgerData | null = null;
+  private profile: GameProfile | null = null;
 
   async load(): Promise<LedgerData | null> {
     return this.data ? structuredClone(this.data) : null;
@@ -36,8 +45,17 @@ export class MemoryRepository implements LedgerRepository {
     this.data = d;
   }
 
-  async replaceAll(data: LedgerData): Promise<void> {
+  async replaceAll(data: LedgerData, profile?: GameProfile | null): Promise<void> {
     this.data = structuredClone(data);
+    if (profile !== undefined) this.profile = profile ? structuredClone(profile) : null;
+  }
+
+  async loadProfile(): Promise<GameProfile | null> {
+    return this.profile ? structuredClone(this.profile) : null;
+  }
+
+  async saveProfile(profile: GameProfile): Promise<void> {
+    this.profile = structuredClone(profile);
   }
 }
 

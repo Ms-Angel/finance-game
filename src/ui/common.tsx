@@ -3,6 +3,7 @@ import type { LedgerService } from '../app/ledgerService';
 import { computeBalances } from '../core/ledger';
 import { formatMoney } from '../core/money';
 import type { LedgerData } from '../core/types';
+import type { GameProfile } from '../game/types';
 
 export const ServiceContext = createContext<LedgerService | null>(null);
 
@@ -17,6 +18,14 @@ export function useLedger(): LedgerData {
   return useSyncExternalStore(
     (cb) => svc.subscribe(cb),
     () => svc.snapshot,
+  );
+}
+
+export function useProfile(): GameProfile | null {
+  const svc = useService();
+  return useSyncExternalStore(
+    (cb) => svc.subscribe(cb),
+    () => svc.profileSnapshot,
   );
 }
 

@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { Account, Envelope, LedgerData, LedgerMeta, Transaction } from '../core/types';
+import type { GameProfile } from '../game/types';
 import type { LedgerRepository } from './repository';
 
 const byOrder = (a: { order: number; createdAt: string }, b: { order: number; createdAt: string }) =>
@@ -10,6 +11,7 @@ class FinanceDB extends Dexie {
   accounts!: Table<Account, string>;
   envelopes!: Table<Envelope, string>;
   transactions!: Table<Transaction, string>;
+  profile!: Table<GameProfile & { key: 'profile' }, string>;
 
   constructor(name: string) {
     super(name);
@@ -18,6 +20,10 @@ class FinanceDB extends Dexie {
       accounts: 'id',
       envelopes: 'id',
       transactions: 'id, date',
+    });
+    // v0.3：只新增角色存檔表，帳本各表不動、不轉換資料。
+    this.version(2).stores({
+      profile: 'key',
     });
   }
 }
@@ -57,15 +63,28 @@ export class DexieRepository implements LedgerRepository {
     });
   }
 
-  async replaceAll(data: LedgerData): Promise<void> {
+  async replaceAll(data: LedgerData, profile?: GameProfile | null): Promise<void> {
     const db = this.db;
-    await db.transaction('rw', [db.meta, db.accounts, db.envelopes, db.transactions], async () => {
+    await db.transaction('rw', [db.meta, db.accounts, db.envelopes, db.transactions, db.profile], async () => {
       await Promise.all([db.meta.clear(), db.accounts.clear(), db.envelopes.clear(), db.transactions.clear()]);
       await db.meta.put({ ...data.meta, key: 'ledger' });
       await db.accounts.bulkPut(data.accounts);
       await db.envelopes.bulkPut(data.envelopes);
       await db.transactions.bulkPut(data.transactions);
+      if (profile === null) await db.profile.clear();
+      else if (profile) await db.profile.put({ ...profile, key: 'profile' });
     });
+  }
+
+  async loadProfile(): Promise<GameProfile | null> {
+    const row = await this.db.profile.get('profile');
+    if (!row) return null;
+    const { key: _key, ...profile } = row;
+    return profile;
+  }
+
+  async saveProfile(profile: GameProfile): Promise<void> {
+    await this.db.profile.put({ ...profile, key: 'profile' });
   }
 }
 

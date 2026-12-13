@@ -2,7 +2,11 @@ import { useState } from 'react';
 import { activeTransactions } from '../core/ledger';
 import type { Transaction } from '../core/types';
 import type { Tab } from './App';
-import { Card, Money, useBalances, useLedger, useService } from './common';
+import { Card, Money, useBalances, useLedger, useProfile, useService } from './common';
+import { Avatar } from './Avatar';
+import { Wardrobe } from './Character';
+import { greeting } from '../game/profile';
+import { DEFAULT_APPEARANCE } from '../game/catalog';
 import { EditTransaction, KIND_LABEL } from './EditTransaction';
 
 export function Home({
@@ -20,6 +24,8 @@ export function Home({
   const today = svc.today();
   const hasAccounts = data.accounts.length > 0;
   const negatives = data.envelopes.filter((e) => (bal.envelope.get(e.id) ?? 0) < 0);
+  const profile = useProfile();
+  const [wardrobe, setWardrobe] = useState(false);
 
   return (
     <>
@@ -57,12 +63,18 @@ export function Home({
 
       <div className="stage" aria-label="角色小屋（美術素材待交付）">
         <div className="stage-placeholder">
-          <span className="char" aria-hidden>
-            🧑‍🌾
-          </span>
+          <p className="greeting">{greeting(profile?.nickname ?? '')}</p>
+          <Avatar appearance={profile?.appearance ?? DEFAULT_APPEARANCE} className="stage-avatar" title="我的角色" />
           <p>{hasAccounts ? '今天也一起顧好荷包吧！' : '先建立第一個帳戶，我們就開始囉。'}</p>
         </div>
+        <div className="stage-actions">
+          <button className="stage-btn" onClick={() => setWardrobe(true)}>
+            <span aria-hidden>👕</span>
+            <small>衣櫃</small>
+          </button>
+        </div>
       </div>
+      {wardrobe && <Wardrobe onClose={() => setWardrobe(false)} onToast={onToast} />}
 
       {!hasAccounts ? (
         <Card title="開始使用">

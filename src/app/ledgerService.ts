@@ -20,6 +20,8 @@ import {
   type Transaction,
 } from '../core/types';
 import type { LedgerRepository } from '../storage/repository';
+import type { Appearance, GameProfile } from '../game/types';
+import { defaultProfile, normalizeNickname, validateProfile } from '../game/profile';
 
 export interface Clock {
   now(): Date;
@@ -44,7 +46,7 @@ export function emptyLedger(now: string): LedgerData {
   };
 }
 
-type Listener = (data: LedgerData) => void;
+type Listener = () => void;
 
 /**
  * 帳本服務：串接財務核心與儲存層。
@@ -52,12 +54,13 @@ type Listener = (data: LedgerData) => void;
  */
 export class LedgerService {
   private data!: LedgerData;
+  private profile: GameProfile | null = null;
   private listeners = new Set<Listener>();
 
   constructor(
     private repo: LedgerRepository,
     private clock: Clock = systemClock,
-    private appVersion = '0.2.0',
+    private appVersion = '0.3.0',
   ) {}
 
   async init(): Promise<LedgerData> {
@@ -68,11 +71,25 @@ export class LedgerService {
       this.data = emptyLedger(this.nowIso());
       await this.repo.commit({ meta: this.data.meta });
     }
+    this.profile = await this.repo.loadProfile();
     return this.data;
   }
 
   get snapshot(): LedgerData {
     return this.data;
+  }
+
+  /** 角色存檔；舊版升級或第一次使用時為 null，需先建立角色。 */
+  get profileSnapshot(): GameProfile | null {
+    return this.profile;
+  }
+
+  get needsOnboarding(): boolean {
+    return !this.profile?.onboardingDone;
+  }
+
+  private notify() {
+    this.listeners.forEach((fn) => fn());
   }
 
   subscribe(fn: Listener): () => void {
@@ -111,7 +128,36 @@ export class LedgerService {
       envelopes: merge(this.data.envelopes, change.envelopes),
       transactions: merge(this.data.transactions, change.transactions),
     };
-    this.listeners.forEach((fn) => fn(this.data));
+    this.notify();
+  }
+
+  // ── 角色 ──
+
+  private async writeProfile(next: GameProfile) {
+    const p = { ...next, updatedAt: this.nowIso() };
+    const errors = validateProfile(p);
+    if (errors.length) throw new FinanceError(errors[0]);
+    await this.repo.saveProfile(p);
+    this.profile = p;
+    this.notify();
+    return p;
+  }
+
+  /** 完成初次角色建立。暱稱可留白。不會改動帳本。 */
+  async completeOnboarding(p: { appearance: Appearance; nickname: string }) {
+    const base = this.profile ?? defaultProfile(this.nowIso());
+    return this.writeProfile({
+      ...base,
+      onboardingDone: true,
+      appearance: { ...p.appearance },
+      nickname: normalizeNickname(p.nickname),
+    });
+  }
+
+  /** 衣櫃「外觀」套用：外觀與暱稱。 */
+  async updateAppearance(p: { appearance: Appearance; nickname: string }) {
+    if (!this.profile) return this.completeOnboarding(p);
+    return this.writeProfile({ ...this.profile, appearance: { ...p.appearance }, nickname: normalizeNickname(p.nickname) });
   }
 
   // ── 帳戶與分帳 ──
@@ -283,13 +329,16 @@ export class LedgerService {
   // ── 備份 ──
 
   async exportBackup(): Promise<BackupFile> {
-    return createBackup(this.data, { appVersion: this.appVersion, now: this.nowIso() });
+    return createBackup(this.data, this.profile, { appVersion: this.appVersion, now: this.nowIso() });
   }
 
   /** 以已通過 inspectBackup 檢查的備份整份取代本機資料。 */
   async restore(backup: BackupFile) {
-    await this.repo.replaceAll(backup.data);
+    // 備份有角色資料就一起取代；舊版備份（或從未建立角色）則保留本機角色。
+    const profile = backup.profile ? backup.profile : undefined;
+    await this.repo.replaceAll(backup.data, profile);
     this.data = structuredClone(backup.data);
-    this.listeners.forEach((fn) => fn(this.data));
+    if (profile) this.profile = structuredClone(profile);
+    this.notify();
   }
 }

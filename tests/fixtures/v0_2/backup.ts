@@ -1,0 +1,152 @@
+// v0.2.0（提交 c331319）原始程式，只供升級與相容測試使用，請勿修改。
+import { computeBalances, validateLedger, activeTransactions } from '../../../src/core/ledger';
+import { SCHEMA_VERSION, type LedgerData } from '../../../src/core/types';
+
+export const BACKUP_FORMAT = 'finance-game-backup';
+
+export interface BackupFile {
+  format: typeof BACKUP_FORMAT;
+  schemaVersion: number;
+  appVersion: string;
+  ledgerId: string;
+  exportedAt: string;
+  lastModifiedAt: string;
+  counts: { accounts: number; envelopes: number; transactions: number };
+  data: LedgerData;
+  checksum: string;
+}
+
+/** 以固定鍵順序序列化，確保 checksum 可重現。 */
+export function canonicalJSON(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJSON).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj)
+      .filter((k) => obj[k] !== undefined)
+      .sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJSON(obj[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function createBackup(
+  data: LedgerData,
+  opts: { appVersion: string; now: string },
+): Promise<BackupFile> {
+  return {
+    format: BACKUP_FORMAT,
+    schemaVersion: SCHEMA_VERSION,
+    appVersion: opts.appVersion,
+    ledgerId: data.meta.id,
+    exportedAt: opts.now,
+    lastModifiedAt: data.meta.lastModifiedAt,
+    counts: {
+      accounts: data.accounts.length,
+      envelopes: data.envelopes.length,
+      transactions: activeTransactions(data.transactions).length,
+    },
+    data,
+    checksum: await sha256Hex(canonicalJSON(data)),
+  };
+}
+
+export function backupFileName(exportedAt: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  const d = exportedAt;
+  return `finance-game-backup-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+}
+
+export interface LedgerSummary {
+  accounts: number;
+  envelopes: number;
+  transactions: number;
+  cashTotal: number;
+  unassigned: number;
+  cardDebt: number;
+  lastModifiedAt?: string;
+  latestTx?: { date: string; memo?: string };
+}
+
+export function summarize(data: LedgerData): LedgerSummary {
+  const bal = computeBalances(data);
+  const txs = activeTransactions(data.transactions);
+  const latest = [...txs].sort((a, b) =>
+    a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date),
+  )[0];
+  return {
+    accounts: data.accounts.length,
+    envelopes: data.envelopes.length,
+    transactions: txs.length,
+    cashTotal: bal.cashTotal,
+    unassigned: bal.unassigned,
+    cardDebt: bal.cardDebt,
+    lastModifiedAt: data.meta.lastModifiedAt,
+    latestTx: latest ? { date: latest.date, memo: latest.memo } : undefined,
+  };
+}
+
+export type ImportCheck =
+  | { ok: false; errors: string[] }
+  | {
+      ok: true;
+      backup: BackupFile;
+      incoming: LedgerSummary;
+      current: LedgerSummary;
+      warnings: string[];
+    };
+
+/**
+ * 匯入前檢查：格式、版本、checksum、資料一致性，並產生預覽與警告。
+ * 不寫入任何資料；確認後由呼叫端整批覆蓋。
+ */
+export async function inspectBackup(text: string, current: LedgerData): Promise<ImportCheck> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, errors: ['檔案不是有效的 JSON'] };
+  }
+  const b = raw as Partial<BackupFile>;
+  if (!b || typeof b !== 'object' || b.format !== BACKUP_FORMAT) {
+    return { ok: false, errors: ['這不是本 App 的備份檔'] };
+  }
+  if (typeof b.schemaVersion !== 'number') return { ok: false, errors: ['備份檔缺少版本號'] };
+  if (b.schemaVersion > SCHEMA_VERSION) {
+    return { ok: false, errors: [`備份檔版本 v${b.schemaVersion} 比 App 新，請先更新 App`] };
+  }
+  const d = b.data;
+  if (
+    !d ||
+    !d.meta ||
+    !Array.isArray(d.accounts) ||
+    !Array.isArray(d.envelopes) ||
+    !Array.isArray(d.transactions)
+  ) {
+    return { ok: false, errors: ['備份檔內容不完整'] };
+  }
+  const checksum = await sha256Hex(canonicalJSON(d));
+  if (checksum !== b.checksum) return { ok: false, errors: ['備份檔內容與校驗碼不符，檔案可能損壞或被修改'] };
+  const errors = validateLedger(d);
+  if (errors.length) return { ok: false, errors };
+
+  const warnings: string[] = [];
+  const hasLocalData = current.transactions.length > 0 || current.accounts.length > 0;
+  if (hasLocalData && d.meta.id !== current.meta.id) {
+    warnings.push('這份備份來自不同的帳本，匯入後目前帳本會整份被取代。');
+  }
+  if (hasLocalData && d.meta.lastModifiedAt < current.meta.lastModifiedAt) {
+    warnings.push('備份的最後修改時間比本機資料舊，匯入會遺失之後的紀錄。');
+  }
+  return {
+    ok: true,
+    backup: b as BackupFile,
+    incoming: summarize(d),
+    current: summarize(current),
+    warnings,
+  };
+}

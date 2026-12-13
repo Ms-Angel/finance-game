@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { backupFileName, inspectBackup, type ImportCheck, type LedgerSummary } from '../core/backup';
 import { formatMoney } from '../core/money';
 import { requestPersistentStorage, type PersistStatus } from '../storage/dexieRepository';
-import { Card, ErrorText, useAction, useLedger, useService } from './common';
+import { Card, ErrorText, useAction, useLedger, useProfile, useService } from './common';
+import { summarizeProfile } from '../game/profile';
 
 const LAST_EXPORT_KEY = 'fg.lastExportAt';
 
@@ -10,6 +11,7 @@ export function Settings() {
   const [persist, setPersist] = useState<PersistStatus | null>(null);
   const standalone = window.matchMedia('(display-mode: standalone)').matches;
   const data = useLedger();
+  const profile = useProfile();
 
   useEffect(() => {
     requestPersistentStorage().then(setPersist, () => setPersist({ supported: false, persisted: false }));
@@ -43,6 +45,8 @@ export function Settings() {
           <dd className="mono">{data.meta.id.slice(0, 8)}</dd>
           <dt>App 版本</dt>
           <dd>v{__APP_VERSION__}（資料格式 v{data.meta.schemaVersion}）</dd>
+          <dt>角色</dt>
+          <dd>{profile ? `${profile.nickname || '（未取暱稱）'}・收藏 ${profile.owned.length} 件` : '尚未建立'}</dd>
         </dl>
       </Card>
 
@@ -103,6 +107,7 @@ function downloadFile(file: File) {
 function ImportCard() {
   const svc = useService();
   const data = useLedger();
+  const profile = useProfile();
   const { error, busy, run, setError } = useAction();
   const [check, setCheck] = useState<ImportCheck | null>(null);
   const [fileName, setFileName] = useState('');
@@ -114,7 +119,7 @@ function ImportCard() {
     setError(null);
     if (!f) return;
     setFileName(f.name);
-    setCheck(await inspectBackup(await f.text(), data));
+    setCheck(await inspectBackup(await f.text(), data, profile));
   }
 
   return (
@@ -145,6 +150,14 @@ function ImportCard() {
             備份時間：{new Date(check.backup.exportedAt).toLocaleString('zh-TW')}
           </p>
           <PreviewTable incoming={check.incoming} current={check.current} />
+          <p className="small">
+            角色：
+            {check.incomingProfile
+              ? `備份為「${check.incomingProfile.nickname || '未取暱稱'}」（${check.incomingProfile.hair}・${check.incomingProfile.skin}，收藏 ${check.incomingProfile.owned} 件），會一起還原`
+              : profile
+                ? `備份沒有角色資料，保留目前的「${summarizeProfile(profile).nickname || '未取暱稱'}」`
+                : '備份沒有角色資料，還原後請建立角色'}
+          </p>
           {check.warnings.map((w) => (
             <p key={w} className="warning">⚠ {w}</p>
           ))}

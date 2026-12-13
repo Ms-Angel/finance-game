@@ -580,3 +580,128 @@ button.link.danger {
   margin: 0;
   color: #a3541c;
 }
+
+/* ── 角色建立與衣櫃（v0.3） ── */
+.creator {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 24px;
+}
+.creator-head h1 {
+  margin: 2px 0 4px;
+  font-size: 1.4rem;
+}
+.creator-nav {
+  margin-top: 8px;
+}
+.preview-pair {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  align-items: flex-end;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 8px;
+}
+.preview-pair .avatar-full {
+  width: 100%;
+  max-width: 210px;
+  aspect-ratio: 3 / 4;
+}
+.preview-pair.face-mode .avatar-face {
+  flex: 3;
+  min-width: 0;
+  aspect-ratio: 1;
+  max-width: 260px;
+}
+.preview-pair.face-mode .avatar-full {
+  flex: 2;
+  min-width: 0;
+  max-width: 140px;
+}
+.seg {
+  display: flex;
+  gap: 4px;
+  background: var(--color-border);
+  border-radius: 12px;
+  padding: 4px;
+  margin: 8px 0;
+}
+.seg button {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+}
+.seg button.active {
+  background: var(--color-surface);
+  font-weight: 600;
+}
+.option-chips .chip {
+  min-height: var(--tap-min);
+}
+.swatch {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -3px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.stage {
+  position: relative;
+}
+.stage-placeholder .greeting {
+  font-weight: 600;
+  margin: 0;
+}
+.stage-placeholder .stage-avatar {
+  height: 55%;
+  aspect-ratio: 3 / 4;
+}
+.stage-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+}
+.stage-btn {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+}
+.placeholder-note {
+  padding: 24px 8px;
+  text-align: center;
+}
+.stage-placeholder {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.stage-placeholder .stage-avatar {
+  height: 58%;
+  width: auto;
+}

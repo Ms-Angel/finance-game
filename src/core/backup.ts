@@ -1,7 +1,15 @@
 import { computeBalances, validateLedger, activeTransactions } from './ledger';
-import { SCHEMA_VERSION, type LedgerData } from './types';
+import type { LedgerData } from './types';
+import type { GameProfile } from '../game/types';
+import { summarizeProfile, validateProfile, type ProfileSummary } from '../game/profile';
 
 export const BACKUP_FORMAT = 'finance-game-backup';
+
+/**
+ * 備份檔格式版本（與帳本 meta.schemaVersion 分開計算）。
+ * v1：只有帳本（v0.1／v0.2）。v2：帳本＋角色存檔 profile（v0.3 起）。
+ */
+export const BACKUP_SCHEMA_VERSION = 2;
 
 export interface BackupFile {
   format: typeof BACKUP_FORMAT;
@@ -10,9 +18,17 @@ export interface BackupFile {
   ledgerId: string;
   exportedAt: string;
   lastModifiedAt: string;
-  counts: { accounts: number; envelopes: number; transactions: number };
+  counts: { accounts: number; envelopes: number; transactions: number; ownedItems?: number };
   data: LedgerData;
+  /** v2 起：角色存檔；從未建立角色時為 null。v1 備份沒有這個欄位。 */
+  profile?: GameProfile | null;
+  /** v1：canonicalJSON(data)；v2：canonicalJSON({ data, profile }) 的 SHA-256。 */
   checksum: string;
+}
+
+/** 依備份版本計算校驗碼的內容。 */
+function checksumPayload(schemaVersion: number, data: unknown, profile: unknown): unknown {
+  return schemaVersion >= 2 ? { data, profile: profile ?? null } : data;
 }
 
 /** 以固定鍵順序序列化，確保 checksum 可重現。 */
@@ -35,11 +51,12 @@ export async function sha256Hex(text: string): Promise<string> {
 
 export async function createBackup(
   data: LedgerData,
+  profile: GameProfile | null,
   opts: { appVersion: string; now: string },
 ): Promise<BackupFile> {
   return {
     format: BACKUP_FORMAT,
-    schemaVersion: SCHEMA_VERSION,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
     appVersion: opts.appVersion,
     ledgerId: data.meta.id,
     exportedAt: opts.now,
@@ -48,9 +65,11 @@ export async function createBackup(
       accounts: data.accounts.length,
       envelopes: data.envelopes.length,
       transactions: activeTransactions(data.transactions).length,
+      ownedItems: profile?.owned.length ?? 0,
     },
     data,
-    checksum: await sha256Hex(canonicalJSON(data)),
+    profile,
+    checksum: await sha256Hex(canonicalJSON(checksumPayload(BACKUP_SCHEMA_VERSION, data, profile))),
   };
 }
 
@@ -96,6 +115,10 @@ export type ImportCheck =
       backup: BackupFile;
       incoming: LedgerSummary;
       current: LedgerSummary;
+      /** 備份裡的角色；v1 備份或從未建立角色時為 null。 */
+      incomingProfile: ProfileSummary | null;
+      /** 還原時是否會保留本機目前的角色（備份沒有角色資料）。 */
+      keepsLocalProfile: boolean;
       warnings: string[];
     };
 
@@ -103,7 +126,11 @@ export type ImportCheck =
  * 匯入前檢查：格式、版本、checksum、資料一致性，並產生預覽與警告。
  * 不寫入任何資料；確認後由呼叫端整批覆蓋。
  */
-export async function inspectBackup(text: string, current: LedgerData): Promise<ImportCheck> {
+export async function inspectBackup(
+  text: string,
+  current: LedgerData,
+  currentProfile: GameProfile | null = null,
+): Promise<ImportCheck> {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -115,7 +142,7 @@ export async function inspectBackup(text: string, current: LedgerData): Promise<
     return { ok: false, errors: ['這不是本 App 的備份檔'] };
   }
   if (typeof b.schemaVersion !== 'number') return { ok: false, errors: ['備份檔缺少版本號'] };
-  if (b.schemaVersion > SCHEMA_VERSION) {
+  if (b.schemaVersion > BACKUP_SCHEMA_VERSION) {
     return { ok: false, errors: [`備份檔版本 v${b.schemaVersion} 比 App 新，請先更新 App`] };
   }
   const d = b.data;
@@ -128,10 +155,14 @@ export async function inspectBackup(text: string, current: LedgerData): Promise<
   ) {
     return { ok: false, errors: ['備份檔內容不完整'] };
   }
-  const checksum = await sha256Hex(canonicalJSON(d));
+  const isV2 = b.schemaVersion >= 2;
+  if (isV2 && b.profile === undefined) return { ok: false, errors: ['備份檔內容不完整（缺少角色資料欄位）'] };
+  const checksum = await sha256Hex(canonicalJSON(checksumPayload(b.schemaVersion, d, b.profile)));
   if (checksum !== b.checksum) return { ok: false, errors: ['備份檔內容與校驗碼不符，檔案可能損壞或被修改'] };
   const errors = validateLedger(d);
+  if (isV2 && b.profile !== null) errors.push(...validateProfile(b.profile));
   if (errors.length) return { ok: false, errors };
+  const incomingProfile = isV2 && b.profile ? b.profile : null;
 
   const warnings: string[] = [];
   const hasLocalData = current.transactions.length > 0 || current.accounts.length > 0;
@@ -141,11 +172,17 @@ export async function inspectBackup(text: string, current: LedgerData): Promise<
   if (hasLocalData && d.meta.lastModifiedAt < current.meta.lastModifiedAt) {
     warnings.push('備份的最後修改時間比本機資料舊，匯入會遺失之後的紀錄。');
   }
+  const keepsLocalProfile = !incomingProfile;
+  if (keepsLocalProfile && currentProfile) {
+    warnings.push('這份備份沒有角色資料，還原後會保留目前的角色。');
+  }
   return {
     ok: true,
     backup: b as BackupFile,
     incoming: summarize(d),
     current: summarize(current),
+    incomingProfile: incomingProfile ? summarizeProfile(incomingProfile) : null,
+    keepsLocalProfile,
     warnings,
   };
 }
