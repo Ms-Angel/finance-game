@@ -133,7 +133,8 @@ h3 {
 }
 
 .stage {
-  aspect-ratio: 390 / 300;
+  /* 舞台 1:1，素材畫布 1280×1280（見 02_系統設計\小屋舞台與素材輸出規格） */
+  aspect-ratio: 1 / 1;
   border-radius: var(--radius);
   background: linear-gradient(#f3e6d3, #e9d6bb);
   display: grid;
