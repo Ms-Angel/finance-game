@@ -1,7 +1,26 @@
 import { createBackup, type BackupFile } from '../core/backup';
 import {
+  dueInstallmentBills,
+  makeCardPaymentCovered,
+  makeEarlyPayoff,
+  makeInstallmentPurchase,
+  makeInstallmentRefund,
+  makeRefund,
+  validateCardDays,
+} from '../core/card';
+import { evenStages, makeGoal, reconcileGoalRewards } from '../core/goals';
+import {
+  makeBudgetRule,
+  makeSettlement,
+  makeSettlementTransfer,
+  periodFor,
+  planWeekStartChange,
+  resolveBackfill,
+  type Period,
+} from '../core/week';
+import { isEditableTx, SYSTEM_TX_MESSAGE } from '../core/edit';
+import {
   makeAllocation,
-  makeCardPayment,
   makeExpense,
   makeIncome,
   makeOpeningBalance,
@@ -12,12 +31,14 @@ import { assertInt, FinanceError, taipeiDate } from '../core/money';
 import { findOpeningBalance, readTxFields, rebuildTransaction, type TxFields } from '../core/edit';
 import {
   SCHEMA_VERSION,
+  withDefaults,
   type Account,
   type AccountKind,
   type Envelope,
   type EnvelopeKind,
   type LedgerData,
   type Transaction,
+  ALL_COLLECTIONS,
 } from '../core/types';
 import type { LedgerRepository } from '../storage/repository';
 import type { Appearance, GameProfile } from '../game/types';
@@ -32,7 +53,7 @@ export const systemClock: Clock = { now: () => new Date() };
 const newId = () => crypto.randomUUID();
 
 export function emptyLedger(now: string): LedgerData {
-  return {
+  return withDefaults({
     meta: {
       id: newId(),
       schemaVersion: SCHEMA_VERSION,
@@ -43,7 +64,7 @@ export function emptyLedger(now: string): LedgerData {
     accounts: [],
     envelopes: [],
     transactions: [],
-  };
+  });
 }
 
 type Listener = () => void;
@@ -60,18 +81,21 @@ export class LedgerService {
   constructor(
     private repo: LedgerRepository,
     private clock: Clock = systemClock,
-    private appVersion = '0.3.0',
+    private appVersion = '0.4.0',
   ) {}
 
   async init(): Promise<LedgerData> {
     const loaded = await this.repo.load();
     if (loaded) {
-      this.data = loaded;
+      this.data = withDefaults(loaded);
     } else {
       this.data = emptyLedger(this.nowIso());
       await this.repo.commit({ meta: this.data.meta });
     }
     this.profile = await this.repo.loadProfile();
+    // 開啟 App 時補上已到期的分期入帳與獎勵
+    const extra = this.reconcile(this.data, false);
+    if (hasChanges(extra)) await this.apply(extra);
     return this.data;
   }
 
@@ -109,26 +133,28 @@ export class LedgerService {
     return { id: newId(), date: date ?? this.today(), memo, now: this.nowIso() };
   }
 
-  private async apply(change: {
-    accounts?: Account[];
-    envelopes?: Envelope[];
-    transactions?: Transaction[];
-  }) {
-    const meta = { ...this.data.meta, lastModifiedAt: this.nowIso() };
-    await this.repo.commit({ meta, ...change });
-    const merge = <T extends { id: string }>(list: T[], items?: T[]) => {
-      if (!items?.length) return list;
-      const map = new Map(list.map((x) => [x.id, x]));
-      for (const it of items) map.set(it.id, it);
-      return [...map.values()];
-    };
-    this.data = {
-      meta,
-      accounts: merge(this.data.accounts, change.accounts),
-      envelopes: merge(this.data.envelopes, change.envelopes),
-      transactions: merge(this.data.transactions, change.transactions),
-    };
+  /**
+   * 寫入一組變更。寫入前先在草稿上補做連帶變更（到期的分期入帳、儲蓄階段獎勵），
+   * 和原本的變更一起以一次交易寫入，全部成功或全部不寫入。
+   * correction＝刪除或修改既有交易（誤記更正），只有這時才會收回已發的階段積分。
+   */
+  private async apply(change: Change, opts: { correction?: boolean } = {}) {
+    const meta = { ...this.data.meta, schemaVersion: SCHEMA_VERSION, lastModifiedAt: this.nowIso() };
+    let draft = mergeChange(this.data, change, meta);
+    const extra = this.reconcile(draft, !!opts.correction);
+    const all = combine(change, extra);
+    draft = mergeChange(this.data, all, meta);
+    await this.repo.commit({ meta, ...all });
+    this.data = draft;
     this.notify();
+  }
+
+  private reconcile(draft: LedgerData, correction: boolean): Change {
+    const now = this.nowIso();
+    const bills = dueInstallmentBills(draft, this.today(), newId, now);
+    const withBills = mergeChange(draft, bills, draft.meta);
+    const rewards = reconcileGoalRewards(withBills, { now, newId, correction });
+    return { ...bills, rewards };
   }
 
   // ── 角色 ──
@@ -262,14 +288,16 @@ export class LedgerService {
     return tx;
   }
 
+  /** 繳卡費。超過待繳卡費準備時，coverFrom 指定補足缺口的分帳或 'unassigned'（D4）。 */
   async payCard(p: {
     fromAccountId: string;
     cardAccountId: string;
     amount: number;
+    coverFrom?: string;
     date?: string;
     memo?: string;
   }) {
-    const tx = makeCardPayment(this.data, this.base(p.date, p.memo), p);
+    const tx = makeCardPaymentCovered(this.data, this.base(p.date, p.memo), p);
     await this.apply({ transactions: [tx] });
     return tx;
   }
@@ -313,8 +341,9 @@ export class LedgerService {
     const tx = this.data.transactions.find((t) => t.id === id);
     if (!tx) throw new FinanceError('找不到這筆交易');
     if (fields.kind !== tx.kind) throw new FinanceError('不能變更交易類型，請刪除後重記');
+    if (!isEditableTx(tx)) throw new FinanceError(SYSTEM_TX_MESSAGE);
     const next = rebuildTransaction(this.data, tx, { ...fields, memo: fields.memo?.trim() || undefined }, this.nowIso());
-    await this.apply({ transactions: [next] });
+    await this.apply({ transactions: [next] }, { correction: true });
     return next;
   }
 
@@ -323,7 +352,111 @@ export class LedgerService {
     const tx = this.data.transactions.find((t) => t.id === id);
     if (!tx || tx.deletedAt) throw new FinanceError('找不到這筆交易');
     const now = this.nowIso();
-    await this.apply({ transactions: [{ ...tx, deletedAt: now, updatedAt: now }] });
+    const del = (t: Transaction) => ({ ...t, deletedAt: now, updatedAt: now });
+    if (tx.kind === 'installment_purchase') {
+      // 刪除分期消費＝整筆分期取消：已入帳的各期與退款一起刪除，預算還回用途分帳。
+      const related = this.data.transactions.filter((t) => t.ref === tx.ref && !t.deletedAt);
+      await this.apply({ transactions: related.map(del) }, { correction: true });
+      return;
+    }
+    if (tx.kind === 'installment_bill' || (tx.kind === 'refund' && tx.ref)) throw new FinanceError(SYSTEM_TX_MESSAGE);
+    await this.apply({ transactions: [del(tx)] }, { correction: true });
+  }
+
+  // ── Week 02：週與預算 ──
+
+  currentPeriod(): Period {
+    return periodFor(this.data.weekConfigs, this.today());
+  }
+
+  /** D2：改週起始日。目前這週照舊，之後先有過渡週，再開始新的完整週。 */
+  async setWeekStart(startDay: number) {
+    const plan = planWeekStartChange(this.data.weekConfigs, this.today(), startDay, { id: newId(), now: this.nowIso() });
+    await this.apply({ weekConfigs: [...plan.cancel, plan.config] });
+    return plan;
+  }
+
+  /** 設定用途分帳的每週額或每日額，從這週開始生效；過去的週保留原規則。金額 0＝取消預算。 */
+  async setBudget(p: { envelopeId: string; mode: 'weekly' | 'daily'; amount: number }) {
+    const env = this.data.envelopes.find((e) => e.id === p.envelopeId);
+    if (!env) throw new FinanceError('找不到分帳');
+    const rule = makeBudgetRule(env, { ...p, id: newId(), now: this.nowIso(), effectiveFrom: this.currentPeriod().start });
+    await this.apply({ budgetRules: [rule] });
+    return rule;
+  }
+
+  async settle(period: Period) {
+    const s = makeSettlement(this.data, period, this.today(), { id: newId(), now: this.nowIso() });
+    await this.apply({ settlements: [s] });
+    return s;
+  }
+
+  /** F03：結算週的結餘轉入撲滿或儲蓄目標。 */
+  async transferSurplus(p: { settlementId: string; envelopeId: string; toEnvelopeId: string; amount: number }) {
+    const tx = makeSettlementTransfer(this.data, this.base(undefined, '週結餘轉存'), p);
+    await this.apply({ transactions: [tx] });
+    return tx;
+  }
+
+  /** D5：補記差額標記為已檢視（已結算週的結果不變）。 */
+  async resolveBackfill(settlementId: string, envelopeId: string, delta: number) {
+    const s = this.data.settlements.find((x) => x.id === settlementId);
+    if (!s) throw new FinanceError('找不到這次結算');
+    await this.apply({ settlements: [resolveBackfill(s, envelopeId, delta, this.nowIso())] });
+  }
+
+  // ── Week 02：信用卡與分期 ──
+
+  async setCardDays(accountId: string, statementDay?: number, dueDay?: number) {
+    const a = this.data.accounts.find((x) => x.id === accountId);
+    if (!a || a.kind !== 'credit_card') throw new FinanceError('請選擇信用卡');
+    validateCardDays(statementDay, dueDay);
+    await this.apply({ accounts: [{ ...a, card: { statementDay, dueDay } }] });
+  }
+
+  async installmentPurchase(p: {
+    cardAccountId: string;
+    envelopeId: string;
+    total: number;
+    count: number;
+    date?: string;
+    memo?: string;
+  }) {
+    const { tx, plan } = makeInstallmentPurchase(this.data, this.base(p.date, p.memo), { ...p, planId: newId() });
+    await this.apply({ transactions: [tx], installments: [plan] });
+    return this.data.installments.find((x) => x.id === plan.id)!;
+  }
+
+  async earlyPayoff(planId: string) {
+    const { tx, plan } = makeEarlyPayoff(this.data, planId, this.base());
+    await this.apply({ transactions: [tx], installments: [plan] });
+    return tx;
+  }
+
+  async installmentRefund(planId: string, amount: number, memo?: string) {
+    const { tx, plan } = makeInstallmentRefund(this.data, planId, this.base(undefined, memo), amount);
+    await this.apply({ transactions: [tx], installments: [plan] });
+    return tx;
+  }
+
+  async refund(p: { accountId: string; envelopeId?: string; amount: number; date?: string; memo?: string }) {
+    const tx = makeRefund(this.data, this.base(p.date, p.memo), p);
+    await this.apply({ transactions: [tx] });
+    return tx;
+  }
+
+  // ── Week 02：儲蓄目標 ──
+
+  /** 建立儲蓄目標：同時建立一個目標分帳。stages 留空＝不分階段（達成目標算一階段）。 */
+  async createGoal(p: { name: string; target: number; stages?: number[]; stageCount?: number; deadline?: string }) {
+    const name = p.name.trim();
+    if (!name) throw new FinanceError('請輸入目標名稱');
+    const now = this.nowIso();
+    const env: Envelope = { id: newId(), name, kind: 'goal', order: this.data.envelopes.length, createdAt: now };
+    const stages = p.stages ?? evenStages(p.target, p.stageCount ?? 1);
+    const goal = makeGoal(env, { id: newId(), now, target: p.target, stages, deadline: p.deadline });
+    await this.apply({ envelopes: [env], goals: [goal] });
+    return goal;
   }
 
   // ── 備份 ──
@@ -337,8 +470,38 @@ export class LedgerService {
     // 備份有角色資料就一起取代；舊版備份（或從未建立角色）則保留本機角色。
     const profile = backup.profile ? backup.profile : undefined;
     await this.repo.replaceAll(backup.data, profile);
-    this.data = structuredClone(backup.data);
+    this.data = withDefaults(structuredClone(backup.data));
     if (profile) this.profile = structuredClone(profile);
     this.notify();
   }
+}
+
+type Change = Partial<Omit<LedgerData, 'meta'>>;
+
+function hasChanges(c: Change): boolean {
+  return ALL_COLLECTIONS.some((k) => (c[k]?.length ?? 0) > 0);
+}
+
+/** 依 id 合併兩組變更，後者覆蓋前者。 */
+function combine(a: Change, b: Change): Change {
+  const out: Change = {};
+  for (const k of ALL_COLLECTIONS) {
+    const map = new Map<string, { id: string }>();
+    for (const it of (a[k] ?? []) as { id: string }[]) map.set(it.id, it);
+    for (const it of (b[k] ?? []) as { id: string }[]) map.set(it.id, it);
+    if (map.size) (out as Record<string, unknown>)[k] = [...map.values()];
+  }
+  return out;
+}
+
+function mergeChange(data: LedgerData, change: Change, meta: LedgerData['meta']): LedgerData {
+  const next = { ...data, meta } as LedgerData;
+  for (const k of ALL_COLLECTIONS) {
+    const items = change[k] as { id: string }[] | undefined;
+    if (!items?.length) continue;
+    const map = new Map((data[k] as { id: string }[]).map((x) => [x.id, x]));
+    for (const it of items) map.set(it.id, it);
+    (next as unknown as Record<string, unknown>)[k] = [...map.values()];
+  }
+  return next;
 }

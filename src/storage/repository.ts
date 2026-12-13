@@ -1,5 +1,9 @@
-import type { Account, Envelope, LedgerData, LedgerMeta, Transaction } from '../core/types';
+import type { LedgerData, LedgerMeta } from '../core/types';
+import { ALL_COLLECTIONS, withDefaults } from '../core/types';
 import type { GameProfile } from '../game/types';
+
+/** 一次寫入的變更：meta 加上任何集合的新增或修改（依 id 覆蓋）。 */
+export type LedgerChange = { meta: LedgerMeta } & Partial<Omit<LedgerData, 'meta'>>;
 
 /**
  * 儲存層介面。財務核心與畫面只依賴這個介面，
@@ -9,12 +13,7 @@ export interface LedgerRepository {
   /** 讀出整份帳本；若是第一次使用，回傳 null。 */
   load(): Promise<LedgerData | null>;
   /** 以一次交易寫入多筆變更，並更新 meta。全部成功或全部不寫入。 */
-  commit(change: {
-    meta: LedgerMeta;
-    accounts?: Account[];
-    envelopes?: Envelope[];
-    transactions?: Transaction[];
-  }): Promise<void>;
+  commit(change: LedgerChange): Promise<void>;
   /**
    * 整份取代（匯入備份用）。全部成功或全部不寫入。
    * profile 為 undefined 時保留本機角色（舊版備份沒有角色資料）。
@@ -34,19 +33,17 @@ export class MemoryRepository implements LedgerRepository {
     return this.data ? structuredClone(this.data) : null;
   }
 
-  async commit(change: Parameters<LedgerRepository['commit']>[0]): Promise<void> {
+  async commit(change: LedgerChange): Promise<void> {
     const d: LedgerData = this.data
       ? structuredClone(this.data)
-      : { meta: change.meta, accounts: [], envelopes: [], transactions: [] };
+      : withDefaults({ meta: change.meta, accounts: [], envelopes: [], transactions: [] });
     d.meta = structuredClone(change.meta);
-    upsert(d.accounts, change.accounts);
-    upsert(d.envelopes, change.envelopes);
-    upsert(d.transactions, change.transactions);
+    for (const k of ALL_COLLECTIONS) upsert(d[k] as { id: string }[], change[k] as { id: string }[] | undefined);
     this.data = d;
   }
 
   async replaceAll(data: LedgerData, profile?: GameProfile | null): Promise<void> {
-    this.data = structuredClone(data);
+    this.data = structuredClone(withDefaults(data));
     if (profile !== undefined) this.profile = profile ? structuredClone(profile) : null;
   }
 

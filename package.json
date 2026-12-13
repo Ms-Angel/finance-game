@@ -1,7 +1,7 @@
 {
   "name": "finance-game",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "個人財務養成遊戲（Android PWA）",
   "type": "module",
   "scripts": {

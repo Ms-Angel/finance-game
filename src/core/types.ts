@@ -44,7 +44,13 @@ export type TransactionKind =
   | 'transfer'
   | 'allocate'
   | 'card_payment'
-  | 'opening_balance';
+  | 'opening_balance'
+  /** 分期消費：只記卡債總額，不占用預算（方案 B）。 */
+  | 'installment_purchase'
+  /** 分期入帳：該期金額從用途分帳移入待繳卡費準備，只在入帳那週占用一次。 */
+  | 'installment_bill'
+  /** 退款：現金／銀行或信用卡退回，並把預算還給用途分帳。 */
+  | 'refund';
 
 export interface Transaction {
   id: string;
@@ -55,6 +61,8 @@ export interface Transaction {
   updatedAt: string;
   deletedAt?: string;
   postings: Posting[];
+  /** 系統產生的交易所屬來源，例如 'installment:<id>'、'settlement:<id>:<envelopeId>'。 */
+  ref?: string;
 }
 
 export interface LedgerMeta {
@@ -65,11 +73,125 @@ export interface LedgerMeta {
   timezone: 'Asia/Taipei';
 }
 
+// ───────────── Week 02：預算、週結算、分期、儲蓄目標、獎勵 ─────────────
+
+/** 週起始日設定。effectiveFrom 是新設定第一個完整週的第一天；之前到舊週結束之間是過渡週。 */
+export interface WeekConfig {
+  id: string;
+  /** 0＝週日、1＝週一 … 6＝週六 */
+  startDay: number;
+  effectiveFrom: string;
+  createdAt: string;
+  /** 尚未生效前又改了一次時，舊的待生效設定標記取消 */
+  cancelledAt?: string;
+}
+
+/** 用途分帳的預算規則。每週額或每日額，自 effectiveFrom 所在的週起生效。 */
+export interface BudgetRule {
+  id: string;
+  envelopeId: string;
+  mode: 'weekly' | 'daily';
+  amount: number;
+  effectiveFrom: string;
+  createdAt: string;
+}
+
+export interface SettlementLine {
+  envelopeId: string;
+  budget: number;
+  spent: number;
+}
+
+/** 補記差額的處理紀錄（D5）：使用者確認過的差額。 */
+export interface SettlementReview {
+  envelopeId: string;
+  delta: number;
+  resolvedAt: string;
+}
+
+/** 週結算快照。結算後不重算；之後補記的交易以 reviews 處理。 */
+export interface WeekSettlement {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  days: number;
+  settledAt: string;
+  lines: SettlementLine[];
+  reviews: SettlementReview[];
+}
+
+export interface InstallmentPeriod {
+  seq: number;
+  billDate: string;
+  amount: number;
+  /** 已入帳時，對應的 installment_bill 交易 */
+  billedTxId?: string;
+}
+
+/** 信用卡分期（方案 B）。 */
+export interface InstallmentPlan {
+  id: string;
+  cardAccountId: string;
+  envelopeId: string;
+  purchaseTxId: string;
+  purchaseDate: string;
+  total: number;
+  count: number;
+  memo?: string;
+  createdAt: string;
+  schedule: InstallmentPeriod[];
+  /** 退款紀錄（交易 ID） */
+  refundTxIds: string[];
+  closedAt?: string;
+}
+
+/** 儲蓄目標：掛在一個 goal 分帳上，stages 是累計門檻（遞增，最後一個等於 target）。 */
+export interface SavingGoal {
+  id: string;
+  envelopeId: string;
+  target: number;
+  deadline?: string;
+  stages: number[];
+  createdAt: string;
+  archivedAt?: string;
+}
+
+/** 獎勵事件。同一 sourceKey 只會有一筆有效授予；收回用反向事件（reversesId）。 */
+export interface RewardEvent {
+  id: string;
+  kind: 'points' | 'exp';
+  amount: number;
+  sourceKey: string;
+  reason: string;
+  createdAt: string;
+  reversesId?: string;
+}
+
 export interface LedgerData {
   meta: LedgerMeta;
   accounts: Account[];
   envelopes: Envelope[];
   transactions: Transaction[];
+  weekConfigs: WeekConfig[];
+  budgetRules: BudgetRule[];
+  settlements: WeekSettlement[];
+  installments: InstallmentPlan[];
+  goals: SavingGoal[];
+  rewards: RewardEvent[];
 }
 
-export const SCHEMA_VERSION = 1;
+/** Week 02 新增的資料集合；舊資料沒有時視為空陣列。 */
+export const EXTRA_COLLECTIONS = ['weekConfigs', 'budgetRules', 'settlements', 'installments', 'goals', 'rewards'] as const;
+export type ExtraCollection = (typeof EXTRA_COLLECTIONS)[number];
+export const ALL_COLLECTIONS = ['accounts', 'envelopes', 'transactions', ...EXTRA_COLLECTIONS] as const;
+export type Collection = (typeof ALL_COLLECTIONS)[number];
+
+/** 帳本資料版本：1＝v0.1–v0.3；2＝v0.4 起加入 Week 02 資料。 */
+export const SCHEMA_VERSION = 2;
+
+/** 補齊舊版帳本缺少的 Week 02 集合（不改動其他內容）。 */
+export function withDefaults(d: Omit<LedgerData, ExtraCollection> & Partial<Pick<LedgerData, ExtraCollection>>): LedgerData {
+  const out = { ...d } as LedgerData;
+  for (const k of EXTRA_COLLECTIONS) if (!Array.isArray(out[k])) (out as unknown as Record<string, unknown[]>)[k] = [];
+  return out;
+}

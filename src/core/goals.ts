@@ -1,0 +1,137 @@
+/**
+ * Week 02：儲蓄目標、階段獎勵與回調（D6，F07）。
+ *
+ * - 每個「目標＋階段」只發一次積分（sourceKey 防重複）。
+ * - 判斷是否達成用「歷史最高餘額」：真正提領會讓餘額下降，但最高餘額不變，所以積分保留、
+ *   再存回去也不會重複發放。
+ * - 誤記刪除或修改後，若重算的最高餘額達不到門檻，表示這個階段其實沒達成過，用反向事件收回。
+ *   積分餘額可暫時為負；不收回已買的東西、不懲罰角色。
+ */
+import { activeTransactions } from './ledger';
+import { assertPositiveInt, FinanceError, isDateString } from './money';
+import type { Envelope, LedgerData, RewardEvent, SavingGoal } from './types';
+
+/** 每達成一個階段的積分。正式數字在 Week 03 與商城價格一起定。 */
+export const POINTS_PER_STAGE = 100;
+
+/** 把目標金額平均分成 n 階段（累計門檻）；不整除時餘數放最後一階段。 */
+export function evenStages(target: number, n: number): number[] {
+  assertPositiveInt(target, '目標金額');
+  if (!Number.isInteger(n) || n < 1 || n > 20) throw new FinanceError('階段數要在 1–20 之間');
+  const step = Math.floor(target / n);
+  if (step < 1) throw new FinanceError('每階段至少 1 元');
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? target : step * (i + 1)));
+}
+
+/** 由每階段金額（例：6000×6、4000）換成累計門檻。 */
+export function stagesFromSteps(steps: number[]): number[] {
+  let acc = 0;
+  return steps.map((s) => {
+    assertPositiveInt(s, '階段金額');
+    return (acc += s);
+  });
+}
+
+export function makeGoal(
+  envelope: Envelope,
+  p: { id: string; now: string; target: number; stages: number[]; deadline?: string },
+): SavingGoal {
+  if (envelope.kind !== 'goal') throw new FinanceError('儲蓄目標要掛在目標分帳上');
+  assertPositiveInt(p.target, '目標金額');
+  const s = p.stages;
+  if (!s.length || s.some((v, i) => !Number.isSafeInteger(v) || v <= 0 || (i > 0 && v <= s[i - 1])))
+    throw new FinanceError('階段金額要由小到大');
+  if (s[s.length - 1] !== p.target) throw new FinanceError('最後一個階段要等於目標金額');
+  if (p.deadline && !isDateString(p.deadline)) throw new FinanceError('截止日格式錯誤');
+  const g: SavingGoal = { id: p.id, envelopeId: envelope.id, target: p.target, stages: [...s], createdAt: p.now };
+  if (p.deadline) g.deadline = p.deadline;
+  return g;
+}
+
+/** 依時間順序重播分帳餘額，取最高值。 */
+export function peakBalance(data: Pick<LedgerData, 'transactions'>, envelopeId: string): number {
+  const txs = activeTransactions(data.transactions)
+    .filter((t) => t.postings.some((p) => p.envelopeId === envelopeId))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  let bal = 0;
+  let peak = 0;
+  for (const t of txs) {
+    for (const p of t.postings) if (p.envelopeId === envelopeId) bal += p.amount;
+    peak = Math.max(peak, bal);
+  }
+  return peak;
+}
+
+export const stageKey = (goal: SavingGoal, index: number) => `goal:${goal.id}:stage:${index + 1}`;
+
+/** 某 sourceKey 目前有效（沒被收回）的授予事件。 */
+export function activeAward(rewards: RewardEvent[], key: string): RewardEvent | undefined {
+  const reversed = new Set(rewards.filter((r) => r.reversesId).map((r) => r.reversesId));
+  return rewards.find((r) => r.sourceKey === key && !r.reversesId && !reversed.has(r.id));
+}
+
+export interface GoalProgress {
+  goal: SavingGoal;
+  balance: number;
+  peak: number;
+  /** 已達成的階段數（依最高餘額） */
+  reached: number;
+  nextThreshold?: number;
+}
+
+export function goalProgress(data: LedgerData, goal: SavingGoal, balance: number): GoalProgress {
+  const peak = peakBalance(data, goal.envelopeId);
+  const reached = goal.stages.filter((t) => peak >= t).length;
+  return { goal, balance, peak, reached, nextThreshold: goal.stages[reached] };
+}
+
+/**
+ * 比對目前帳本與獎勵事件，產生要新增的授予與收回事件。
+ * correction＝這次變更是刪除或修改既有交易（誤記更正）；只有更正才會收回。
+ */
+export function reconcileGoalRewards(
+  data: LedgerData,
+  p: { now: string; newId: () => string; correction: boolean },
+): RewardEvent[] {
+  const out: RewardEvent[] = [];
+  const all = [...data.rewards];
+  for (const goal of data.goals) {
+    if (goal.archivedAt) continue;
+    const env = data.envelopes.find((e) => e.id === goal.envelopeId);
+    const name = env?.name ?? '儲蓄目標';
+    const peak = peakBalance(data, goal.envelopeId);
+    goal.stages.forEach((threshold, i) => {
+      const key = stageKey(goal, i);
+      const award = activeAward(all, key);
+      if (peak >= threshold && !award) {
+        const ev: RewardEvent = {
+          id: p.newId(),
+          kind: 'points',
+          amount: POINTS_PER_STAGE,
+          sourceKey: key,
+          reason: `${name} 第 ${i + 1} 階段達成`,
+          createdAt: p.now,
+        };
+        out.push(ev);
+        all.push(ev);
+      } else if (peak < threshold && award && p.correction) {
+        const ev: RewardEvent = {
+          id: p.newId(),
+          kind: award.kind,
+          amount: -award.amount,
+          sourceKey: key,
+          reason: `${name} 第 ${i + 1} 階段更正，收回積分`,
+          createdAt: p.now,
+          reversesId: award.id,
+        };
+        out.push(ev);
+        all.push(ev);
+      }
+    });
+  }
+  return out;
+}
+
+export function pointsBalance(rewards: RewardEvent[]): number {
+  return rewards.filter((r) => r.kind === 'points').reduce((s, r) => s + r.amount, 0);
+}

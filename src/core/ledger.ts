@@ -276,7 +276,9 @@ export function validateTransaction(tx: Transaction): void {
 }
 
 /** 檢查整份帳本的引用與金額是否有效，回傳錯誤訊息清單（空陣列代表通過）。 */
-export function validateLedger(data: Pick<LedgerData, 'accounts' | 'envelopes' | 'transactions'>): string[] {
+export function validateLedger(
+  data: Pick<LedgerData, 'accounts' | 'envelopes' | 'transactions'> & Partial<LedgerData>,
+): string[] {
   const errors: string[] = [];
   const accIds = new Set(data.accounts.map((a) => a.id));
   const envIds = new Set(data.envelopes.map((e) => e.id));
@@ -302,5 +304,35 @@ export function validateLedger(data: Pick<LedgerData, 'accounts' | 'envelopes' |
       errors.push(`待繳卡費準備「${e.name}」沒有對應的信用卡`);
     }
   }
-  return errors;
+  // Week 02 資料
+  const isInt = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n);
+  for (const c of data.weekConfigs ?? []) {
+    if (!isDateString(c.effectiveFrom) || !Number.isInteger(c.startDay) || c.startDay < 0 || c.startDay > 6)
+      errors.push('週起始日設定格式錯誤');
+  }
+  for (const r of data.budgetRules ?? []) {
+    if (!envIds.has(r.envelopeId)) errors.push('預算規則指向不存在的分帳');
+    if (!isInt(r.amount) || r.amount < 0 || !isDateString(r.effectiveFrom) || (r.mode !== 'weekly' && r.mode !== 'daily'))
+      errors.push('預算規則格式錯誤');
+  }
+  for (const st of data.settlements ?? []) {
+    if (!isDateString(st.periodStart) || !isDateString(st.periodEnd) || !Array.isArray(st.lines) || !Array.isArray(st.reviews))
+      errors.push('週結算格式錯誤');
+    else if (st.lines.some((l) => !envIds.has(l.envelopeId) || !isInt(l.budget) || !isInt(l.spent)))
+      errors.push('週結算內容錯誤');
+  }
+  for (const pl of data.installments ?? []) {
+    if (!accIds.has(pl.cardAccountId) || !envIds.has(pl.envelopeId) || !txIds.has(pl.purchaseTxId))
+      errors.push('分期計畫指向不存在的資料');
+    else if (!Array.isArray(pl.schedule) || pl.schedule.some((x) => !isInt(x.amount) || x.amount < 0 || !isDateString(x.billDate)))
+      errors.push('分期計畫格式錯誤');
+  }
+  for (const g of data.goals ?? []) {
+    if (!envIds.has(g.envelopeId)) errors.push('儲蓄目標指向不存在的分帳');
+    else if (!isInt(g.target) || !Array.isArray(g.stages) || !g.stages.every(isInt)) errors.push('儲蓄目標格式錯誤');
+  }
+  for (const r of data.rewards ?? []) {
+    if (!isInt(r.amount) || typeof r.sourceKey !== 'string') errors.push('獎勵紀錄格式錯誤');
+  }
+  return [...new Set(errors)];
 }

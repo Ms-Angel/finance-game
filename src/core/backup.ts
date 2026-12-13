@@ -1,5 +1,5 @@
 import { computeBalances, validateLedger, activeTransactions } from './ledger';
-import type { LedgerData } from './types';
+import { withDefaults, type LedgerData } from './types';
 import type { GameProfile } from '../game/types';
 import { summarizeProfile, validateProfile, type ProfileSummary } from '../game/profile';
 
@@ -7,9 +7,11 @@ export const BACKUP_FORMAT = 'finance-game-backup';
 
 /**
  * 備份檔格式版本（與帳本 meta.schemaVersion 分開計算）。
- * v1：只有帳本（v0.1／v0.2）。v2：帳本＋角色存檔 profile（v0.3 起）。
+ * v1：只有帳本（v0.1／v0.2）。v2：帳本＋角色存檔 profile（v0.3）。
+ * v3：帳本加入預算、週結算、分期、儲蓄目標與獎勵（v0.4 起）；校驗方式同 v2。
+ * 版本號一定要升：v0.3 讀到 v3 會要求先更新 App，不會把新資料默默丟掉。
  */
-export const BACKUP_SCHEMA_VERSION = 2;
+export const BACKUP_SCHEMA_VERSION = 3;
 
 export interface BackupFile {
   format: typeof BACKUP_FORMAT;
@@ -159,7 +161,8 @@ export async function inspectBackup(
   if (isV2 && b.profile === undefined) return { ok: false, errors: ['備份檔內容不完整（缺少角色資料欄位）'] };
   const checksum = await sha256Hex(canonicalJSON(checksumPayload(b.schemaVersion, d, b.profile)));
   if (checksum !== b.checksum) return { ok: false, errors: ['備份檔內容與校驗碼不符，檔案可能損壞或被修改'] };
-  const errors = validateLedger(d);
+  const full = withDefaults(d);
+  const errors = validateLedger(full);
   if (isV2 && b.profile !== null) errors.push(...validateProfile(b.profile));
   if (errors.length) return { ok: false, errors };
   const incomingProfile = isV2 && b.profile ? b.profile : null;
@@ -178,8 +181,8 @@ export async function inspectBackup(
   }
   return {
     ok: true,
-    backup: b as BackupFile,
-    incoming: summarize(d),
+    backup: { ...(b as BackupFile), data: full },
+    incoming: summarize(full),
     current: summarize(current),
     incomingProfile: incomingProfile ? summarizeProfile(incomingProfile) : null,
     keepsLocalProfile,

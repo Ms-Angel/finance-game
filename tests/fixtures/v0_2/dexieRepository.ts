@@ -1,6 +1,8 @@
 // v0.2.0（提交 c331319）原始程式，只供升級與相容測試使用，請勿修改。
 import Dexie, { type Table } from 'dexie';
-import type { Account, Envelope, LedgerData, LedgerMeta, Transaction } from '../../../src/core/types';
+import type { Account, Envelope, LedgerData as FullLedgerData, LedgerMeta, Transaction } from '../../../src/core/types';
+// v0.2 的帳本只有四類資料
+type LedgerData = Pick<FullLedgerData, 'meta' | 'accounts' | 'envelopes' | 'transactions'>;
 
 const byOrder = (a: { order: number; createdAt: string }, b: { order: number; createdAt: string }) =>
   a.order - b.order || a.createdAt.localeCompare(b.createdAt);

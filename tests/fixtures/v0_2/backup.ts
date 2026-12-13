@@ -1,6 +1,10 @@
 // v0.2.0（提交 c331319）原始程式，只供升級與相容測試使用，請勿修改。
 import { computeBalances, validateLedger, activeTransactions } from '../../../src/core/ledger';
-import { SCHEMA_VERSION, type LedgerData } from '../../../src/core/types';
+import type { LedgerData as FullLedgerData } from '../../../src/core/types';
+// v0.2 的備份版本固定為 1
+const SCHEMA_VERSION = 1;
+// v0.2 的帳本只有四類資料
+type LedgerData = Pick<FullLedgerData, 'meta' | 'accounts' | 'envelopes' | 'transactions'>;
 
 export const BACKUP_FORMAT = 'finance-game-backup';
 

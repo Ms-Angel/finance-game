@@ -1,15 +1,20 @@
 import {
   isCashLike,
   makeAllocation,
-  makeCardPayment,
   makeExpense,
   makeIncome,
   makeOpeningBalance,
   makeTransfer,
   type TxBase,
 } from './ledger';
+import { makeCardPaymentCovered } from './card';
 import { FinanceError } from './money';
 import type { LedgerData, Transaction, TransactionKind } from './types';
+
+/** 分期與退款由系統產生，不能用一般編輯畫面修改。 */
+export const SYSTEM_TX_MESSAGE = '這筆是分期或退款紀錄，請到信用卡的分期管理處理';
+export const EDITABLE_KINDS: TransactionKind[] = ['income', 'expense', 'transfer', 'allocate', 'card_payment', 'opening_balance'];
+export const isEditableTx = (tx: Transaction) => EDITABLE_KINDS.includes(tx.kind);
 
 /** 從交易分錄還原出「使用者輸入的欄位」，供編輯畫面使用。 */
 export interface TxFields {
@@ -21,6 +26,7 @@ export interface TxFields {
   toAccountId?: string; // 轉帳轉入、繳卡費的信用卡
   envelopeId?: string; // 支出用途、分配目標
   fromEnvelopeId?: string; // 分配來源
+  coverFrom?: string; // 繳卡費超過準備時，補足缺口的分帳 ID 或 'unassigned'
 }
 
 export function readTxFields(data: LedgerData, tx: Transaction): TxFields {
@@ -36,11 +42,18 @@ export function readTxFields(data: LedgerData, tx: Transaction): TxFields {
       const spend = env.find((p) => p.amount < 0 && envKind(p.envelopeId) !== 'card_reserve');
       return { ...base, accountId: acc[0].accountId, amount: -acc[0].amount, envelopeId: spend?.envelopeId };
     }
-    case 'transfer':
-    case 'card_payment': {
+    case 'transfer': {
       const from = acc.find((p) => p.amount < 0)!;
       const to = acc.find((p) => p.amount > 0)!;
       return { ...base, accountId: from.accountId, toAccountId: to.accountId, amount: to.amount };
+    }
+    case 'card_payment': {
+      const from = acc.find((p) => p.amount < 0)!;
+      const to = acc.find((p) => p.amount > 0)!;
+      const cover = env.find((p) => envKind(p.envelopeId) !== 'card_reserve');
+      const fromReserve = -(env.find((p) => envKind(p.envelopeId) === 'card_reserve')?.amount ?? 0);
+      const coverFrom = cover ? cover.envelopeId : fromReserve < to.amount ? 'unassigned' : undefined;
+      return { ...base, accountId: from.accountId, toAccountId: to.accountId, amount: to.amount, coverFrom };
     }
     case 'allocate': {
       const from = env.find((p) => p.amount < 0);
@@ -52,6 +65,8 @@ export function readTxFields(data: LedgerData, tx: Transaction): TxFields {
         amount: Math.abs((to ?? from)!.amount),
       };
     }
+    default:
+      throw new FinanceError(SYSTEM_TX_MESSAGE);
   }
 }
 
@@ -96,10 +111,11 @@ export function rebuildTransaction(
       });
       break;
     case 'card_payment':
-      tx = makeCardPayment(without, base, {
+      tx = makeCardPaymentCovered(without, base, {
         fromAccountId: need(fields.accountId, '繳款帳戶'),
         cardAccountId: need(fields.toAccountId, '信用卡'),
         amount: fields.amount,
+        coverFrom: fields.coverFrom,
       });
       break;
     case 'allocate':
@@ -109,6 +125,8 @@ export function rebuildTransaction(
         amount: fields.amount,
       });
       break;
+    default:
+      throw new FinanceError(SYSTEM_TX_MESSAGE);
   }
   return { ...tx, createdAt: original.createdAt, updatedAt: now };
 }

@@ -1,10 +1,22 @@
 import Dexie, { type Table } from 'dexie';
-import type { Account, Envelope, LedgerData, LedgerMeta, Transaction } from '../core/types';
+import {
+  ALL_COLLECTIONS,
+  EXTRA_COLLECTIONS,
+  withDefaults,
+  type Account,
+  type Collection,
+  type Envelope,
+  type LedgerData,
+  type LedgerMeta,
+  type Transaction,
+} from '../core/types';
 import type { GameProfile } from '../game/types';
-import type { LedgerRepository } from './repository';
+import type { LedgerChange, LedgerRepository } from './repository';
 
 const byOrder = (a: { order: number; createdAt: string }, b: { order: number; createdAt: string }) =>
   a.order - b.order || a.createdAt.localeCompare(b.createdAt);
+const byCreated = (a: { createdAt?: string }, b: { createdAt?: string }) =>
+  (a.createdAt ?? '').localeCompare(b.createdAt ?? '');
 
 class FinanceDB extends Dexie {
   meta!: Table<LedgerMeta & { key: 'ledger' }, string>;
@@ -25,6 +37,16 @@ class FinanceDB extends Dexie {
     this.version(2).stores({
       profile: 'key',
     });
+    // v0.4：新增 Week 02 六張表，舊資料不轉換（缺的集合視為空）。
+    this.version(3).stores(Object.fromEntries(EXTRA_COLLECTIONS.map((k) => [k, 'id'])));
+  }
+
+  coll(k: Collection): Table<{ id: string }, string> {
+    return this.table(k);
+  }
+
+  get ledgerTables() {
+    return [this.meta, ...ALL_COLLECTIONS.map((k) => this.coll(k))];
   }
 }
 
@@ -37,40 +59,39 @@ export class DexieRepository implements LedgerRepository {
 
   async load(): Promise<LedgerData | null> {
     const db = this.db;
-    return db.transaction('r', [db.meta, db.accounts, db.envelopes, db.transactions], async () => {
+    return db.transaction('r', db.ledgerTables, async () => {
       const row = await db.meta.get('ledger');
       if (!row) return null;
       const { key: _key, ...meta } = row;
-      return {
-        meta,
+      const out: Record<string, unknown> = { meta };
+      for (const k of ALL_COLLECTIONS) {
+        const rows = (await db.coll(k).toArray()) as never[];
         // IndexedDB 依主鍵（UUID）排序，這裡還原成使用者建立的順序
-        accounts: (await db.accounts.toArray()).sort(byOrder),
-        envelopes: (await db.envelopes.toArray()).sort(byOrder),
-        transactions: (await db.transactions.toArray()).sort((a, b) =>
-          a.createdAt.localeCompare(b.createdAt),
-        ),
-      };
+        out[k] = k === 'accounts' || k === 'envelopes' ? rows.sort(byOrder) : rows.sort(byCreated);
+      }
+      return withDefaults(out as unknown as LedgerData);
     });
   }
 
-  async commit(change: Parameters<LedgerRepository['commit']>[0]): Promise<void> {
+  async commit(change: LedgerChange): Promise<void> {
     const db = this.db;
-    await db.transaction('rw', [db.meta, db.accounts, db.envelopes, db.transactions], async () => {
+    await db.transaction('rw', db.ledgerTables, async () => {
       await db.meta.put({ ...change.meta, key: 'ledger' });
-      if (change.accounts?.length) await db.accounts.bulkPut(change.accounts);
-      if (change.envelopes?.length) await db.envelopes.bulkPut(change.envelopes);
-      if (change.transactions?.length) await db.transactions.bulkPut(change.transactions);
+      for (const k of ALL_COLLECTIONS) {
+        const items = change[k] as { id: string }[] | undefined;
+        if (items?.length) await db.coll(k).bulkPut(items);
+      }
     });
   }
 
   async replaceAll(data: LedgerData, profile?: GameProfile | null): Promise<void> {
     const db = this.db;
-    await db.transaction('rw', [db.meta, db.accounts, db.envelopes, db.transactions, db.profile], async () => {
-      await Promise.all([db.meta.clear(), db.accounts.clear(), db.envelopes.clear(), db.transactions.clear()]);
-      await db.meta.put({ ...data.meta, key: 'ledger' });
-      await db.accounts.bulkPut(data.accounts);
-      await db.envelopes.bulkPut(data.envelopes);
-      await db.transactions.bulkPut(data.transactions);
+    const full = withDefaults(data);
+    await db.transaction('rw', [...db.ledgerTables, db.profile], async () => {
+      await db.meta.clear();
+      for (const k of ALL_COLLECTIONS) await db.coll(k).clear();
+      await db.meta.put({ ...full.meta, key: 'ledger' });
+      for (const k of ALL_COLLECTIONS) await db.coll(k).bulkPut(full[k] as { id: string }[]);
       if (profile === null) await db.profile.clear();
       else if (profile) await db.profile.put({ ...profile, key: 'profile' });
     });
