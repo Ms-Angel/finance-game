@@ -1297,3 +1297,35 @@ button.primary.card-pay {
   display: flex;
   justify-content: flex-end;
 }
+
+/* 12/15 第一輪：視覺維持原版，只保留操作改善 */
+.toast {
+  top: calc(env(safe-area-inset-top) + 10px);
+  bottom: auto;
+  z-index: 40;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.18);
+}
+.settle-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 4px 4px;
+  text-align: center;
+}
+.settle-done .done-amount {
+  font-size: 1.5rem;
+  font-weight: 800;
+  margin: 0 0 6px;
+}
+.settle-done .done-line {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.settle-done button.primary {
+  width: 100%;
+  margin-top: 14px;
+}
+.settle-done button.link {
+  color: var(--color-primary);
+}

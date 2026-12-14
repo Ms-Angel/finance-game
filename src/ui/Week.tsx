@@ -142,13 +142,7 @@ export function SettleSheet({ period, onClose }: { period: Period; onClose: () =
           <p className="celebrate">
             {weekSurplus(settlement) > 0 ? `這週你留下了 $${weekSurplus(settlement).toLocaleString()}！` : '已結算，這週沒有結餘。'}
           </p>
-          {weekSurplus(settlement) > 0 && (
-            <p className="muted small">選擇想存的目標撲滿與金額，存進去就會累積獎勵資格。也可以先留著之後安排。</p>
-          )}
-          <DepositPanel settlement={settlement} />
-          <button className="secondary block" onClick={onClose}>
-            完成
-          </button>
+          <DepositPanel settlement={settlement} onFinish={onClose} />
         </>
       )}
     </Sheet>

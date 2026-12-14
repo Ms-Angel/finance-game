@@ -32,7 +32,7 @@ export function sourceText(data: LedgerData, sources: { envelopeId?: string; amo
  * 週結餘「存到目標」：選目標或撲滿、自填金額、確認前顯示錢從哪裡來，單一主按鈕「存到目標」。
  * 打開時取得一個操作編號，重按或重試都用同一個編號，只會記一次。
  */
-export function DepositPanel({ settlement }: { settlement: WeekSettlement }) {
+export function DepositPanel({ settlement, onFinish }: { settlement: WeekSettlement; onFinish: () => void }) {
   const data = useLedger();
   const bal = useBalances();
   const svc = useService();
@@ -45,6 +45,7 @@ export function DepositPanel({ settlement }: { settlement: WeekSettlement }) {
   const [mode, setMode] = useState<SourceMode>('auto');
   const [opId, setOpId] = useState(() => svc.newOperationId());
   const [done, setDone] = useState<{ name: string; amount: number; left: number } | null>(null);
+  const [more, setMore] = useState(false);
   const amt = parseAmount(amount);
 
   const preview = useMemo(() => {
@@ -61,23 +62,32 @@ export function DepositPanel({ settlement }: { settlement: WeekSettlement }) {
 
   return (
     <div className="deposit">
-      {done && (
-        <div className="success-box" role="status">
-          <strong>
-            {envIcon(data.envelopes.find((e) => e.name === done.name))} {done.name} ＋${done.amount.toLocaleString()}｜獲得 {done.amount.toLocaleString()} 元獎勵資格
-          </strong>
-          <small>
-            實體帳戶總額不變・{done.left > 0 ? `剩餘 $${done.left.toLocaleString()} 保留之後安排` : '這週結餘已全部安排'}
-            ・點數在 Week 03 定價後換算
-          </small>
+      {done && !more && (
+        <div className="settle-done" role="status">
+          <p className="done-amount">
+            {done.name}存進了 ${done.amount.toLocaleString()}
+          </p>
+          <p className="done-line">這筆存款已列入積分計算</p>
+          <p className="done-line">
+            {done.left > 0 ? `本週還有 $${done.left.toLocaleString()} 可以稍後安排` : '這週結餘已全部安排'}
+          </p>
+          <button className="primary block" onClick={onFinish}>
+            完成
+          </button>
+          {done.left > 0 && (
+            <button className="link" onClick={() => setMore(true)}>
+              繼續安排 ${done.left.toLocaleString()}
+            </button>
+          )}
         </div>
       )}
-      {max <= 0 ? (
+      {done && !more ? null : max <= 0 ? (
         !done && <p className="muted">這週沒有可存的結餘。</p>
       ) : targets.length === 0 ? (
         <p className="muted">先到「帳務 → 儲蓄撲滿」新增目標或撲滿，就能把結餘存進去。</p>
       ) : (
         <>
+          <p className="muted small">選擇想存的目標撲滿與金額，存進去就會累積獎勵資格。也可以先留著之後安排。</p>
           <div className="target-grid">
             {targets.map((e) => (
               <button key={e.id} className={`target ${to === e.id ? 'active' : ''}`} onClick={() => setTo(e.id)}>
@@ -123,6 +133,7 @@ export function DepositPanel({ settlement }: { settlement: WeekSettlement }) {
                 await svc.depositSurplus({ opId, settlementId: s.id, toEnvelopeId: to!, amount: amt, from: mode });
                 const left = depositable(svc.snapshot, svc.snapshot.settlements.find((x) => x.id === s.id)!);
                 setDone({ name: toName, amount: amt, left });
+                setMore(false);
                 setAmount(String(left || ''));
                 setOpId(svc.newOperationId());
               })
@@ -131,6 +142,11 @@ export function DepositPanel({ settlement }: { settlement: WeekSettlement }) {
             存到目標（{toName} ＋${amt.toLocaleString()}）
           </button>
         </>
+      )}
+      {(!done || more) && (
+        <button className="secondary block" onClick={onFinish}>
+          {more ? '完成' : '先不存，完成'}
+        </button>
       )}
     </div>
   );
@@ -155,10 +171,7 @@ export function PendingSurplus() {
           <h2 className="sheet-title">
             存到目標｜{periodLabel({ start: open.periodStart, end: open.periodEnd, days: 0, transition: false })}
           </h2>
-          <DepositPanel settlement={open} />
-          <button className="secondary block" onClick={() => setOpen(null)}>
-            完成
-          </button>
+          <DepositPanel settlement={open} onFinish={() => setOpen(null)} />
         </Sheet>
       )}
     </div>

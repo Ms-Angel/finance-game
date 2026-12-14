@@ -28,9 +28,8 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
 
   const accounts = data.accounts.filter((a) => !a.archivedAt);
   const cashLike = accounts.filter((a) => a.kind !== 'credit_card');
-  const spendEnvs = data.envelopes
-    .filter((e) => !e.archivedAt && e.kind !== 'card_reserve')
-    .sort((a, b) => Number(a.kind !== 'spending') - Number(b.kind !== 'spending') || a.order - b.order);
+  // 支出、退款只列消費分帳；撲滿與儲蓄目標不出現在一般支出選單
+  const spendEnvs = data.envelopes.filter((e) => !e.archivedAt && e.kind === 'spending').sort((a, b) => a.order - b.order);
   const period = svc.currentPeriod();
 
   const [mode, setMode] = useState<Mode>('expense');
@@ -134,7 +133,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
 
       {(mode === 'expense' || mode === 'refund') && (
         <>
-          <div className="field-label">{mode === 'refund' ? '退回哪個用途' : '花在哪個預算（即時顯示本週剩餘）'}</div>
+          <div className="field-label">{mode === 'refund' ? '退回哪個日常預算' : '花在哪個日常預算（支出只列消費分帳）'}</div>
           <div className="chips">
             {spendEnvs.map((e) => (
               <Chip key={e.id} active={envelopeId === e.id} onClick={() => setEnvelopeId(e.id)}>
