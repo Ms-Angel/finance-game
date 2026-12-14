@@ -1,0 +1,251 @@
+import { useMemo, useState } from 'react';
+import {
+  depositable,
+  eligibilityByWeek,
+  planSources,
+  readDeposit,
+  settlementOf,
+  totalEligible,
+  type SourceMode,
+} from '../core/surplus';
+import type { LedgerData, Transaction, WeekSettlement } from '../core/types';
+import { AmountInput, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
+import { envIcon } from './icons';
+import { periodLabel } from './Week';
+
+/** 可以存結餘的地方：儲蓄目標與無目的撲滿。 */
+export function savingTargets(data: LedgerData) {
+  const goalEnv = new Set(data.goals.filter((g) => !g.archivedAt).map((g) => g.envelopeId));
+  return data.envelopes
+    .filter((e) => !e.archivedAt && (e.kind === 'piggy' || e.kind === 'goal'))
+    .sort((a, b) => Number(goalEnv.has(b.id)) - Number(goalEnv.has(a.id)) || a.order - b.order);
+}
+
+const nameOf = (data: LedgerData, id?: string) => (id ? (data.envelopes.find((e) => e.id === id)?.name ?? '?') : '未分配');
+
+/** 「餐飲 150 元＋交通 50 元 → 旅行基金 200 元」 */
+export function sourceText(data: LedgerData, sources: { envelopeId?: string; amount: number }[], to: string, amount: number) {
+  return `${sources.map((s) => `${nameOf(data, s.envelopeId)} ${s.amount.toLocaleString()} 元`).join('＋')} → ${nameOf(data, to)} ${amount.toLocaleString()} 元`;
+}
+
+/**
+ * 週結餘「存到目標」：選目標或撲滿、自填金額、確認前顯示錢從哪裡來，單一主按鈕「存到目標」。
+ * 打開時取得一個操作編號，重按或重試都用同一個編號，只會記一次。
+ */
+export function DepositPanel({ settlement }: { settlement: WeekSettlement }) {
+  const data = useLedger();
+  const bal = useBalances();
+  const svc = useService();
+  const { error, busy, run } = useAction();
+  const s = data.settlements.find((x) => x.id === settlement.id) ?? settlement;
+  const max = depositable(data, s);
+  const targets = savingTargets(data);
+  const [to, setTo] = useState(targets[0]?.id);
+  const [amount, setAmount] = useState(String(max || ''));
+  const [mode, setMode] = useState<SourceMode>('auto');
+  const [opId, setOpId] = useState(() => svc.newOperationId());
+  const [done, setDone] = useState<{ name: string; amount: number; left: number } | null>(null);
+  const amt = parseAmount(amount);
+
+  const preview = useMemo(() => {
+    if (!to || amt <= 0) return { text: '', error: '' };
+    if (amt > max) return { text: '', error: max ? `這週最多還能存 $${max.toLocaleString()}` : '這週沒有可存的結餘' };
+    try {
+      return { text: sourceText(data, planSources(data, s, amt, mode), to, amt), error: '' };
+    } catch (e) {
+      return { text: '', error: (e as Error).message };
+    }
+  }, [data, s, amt, max, mode, to]);
+
+  const toName = nameOf(data, to);
+
+  return (
+    <div className="deposit">
+      {done && (
+        <div className="success-box" role="status">
+          <strong>
+            {envIcon(data.envelopes.find((e) => e.name === done.name))} {done.name} ＋${done.amount.toLocaleString()}｜獲得 {done.amount.toLocaleString()} 元獎勵資格
+          </strong>
+          <small>
+            實體帳戶總額不變・{done.left > 0 ? `剩餘 $${done.left.toLocaleString()} 保留之後安排` : '這週結餘已全部安排'}
+            ・點數在 Week 03 定價後換算
+          </small>
+        </div>
+      )}
+      {max <= 0 ? (
+        !done && <p className="muted">這週沒有可存的結餘。</p>
+      ) : targets.length === 0 ? (
+        <p className="muted">先到「帳務 → 儲蓄撲滿」新增目標或撲滿，就能把結餘存進去。</p>
+      ) : (
+        <>
+          <div className="target-grid">
+            {targets.map((e) => (
+              <button key={e.id} className={`target ${to === e.id ? 'active' : ''}`} onClick={() => setTo(e.id)}>
+                <span className="target-icon" aria-hidden>
+                  {envIcon(e)}
+                </span>
+                <span>
+                  <strong>
+                    {e.name}
+                    {to === e.id ? ' ✓' : ''}
+                  </strong>
+                  <small className="muted">
+                    {e.kind === 'piggy' ? '自由備用金' : '目前'} <Money value={bal.envelope.get(e.id) ?? 0} />
+                  </small>
+                </span>
+              </button>
+            ))}
+          </div>
+          <label className="field-label">想存入的金額（最多 ${max.toLocaleString()}）</label>
+          <AmountInput value={amount} onChange={setAmount} />
+          {amt > 0 && amt < max && <p className="hint">剩餘 ${(max - amt).toLocaleString()} 留後安排。</p>}
+          <div className="chips">
+            <Chip active={mode === 'auto'} onClick={() => setMode('auto')}>
+              從本週預算結餘
+            </Chip>
+            <Chip active={mode === 'unassigned'} onClick={() => setMode('unassigned')}>
+              從未分配存
+            </Chip>
+          </div>
+          {preview.text && (
+            <p className="source-line">
+              <span className="muted small">這筆錢從哪裡來</span>
+              <br />
+              {preview.text}
+            </p>
+          )}
+          <ErrorText error={preview.error || error} />
+          <button
+            className="primary block"
+            disabled={busy || !to || amt <= 0 || !!preview.error}
+            onClick={() =>
+              run(async () => {
+                await svc.depositSurplus({ opId, settlementId: s.id, toEnvelopeId: to!, amount: amt, from: mode });
+                const left = depositable(svc.snapshot, svc.snapshot.settlements.find((x) => x.id === s.id)!);
+                setDone({ name: toName, amount: amt, left });
+                setAmount(String(left || ''));
+                setOpId(svc.newOperationId());
+              })
+            }
+          >
+            存到目標（{toName} ＋${amt.toLocaleString()}）
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 已結算、還有結餘沒安排的週。 */
+export function PendingSurplus() {
+  const data = useLedger();
+  const [open, setOpen] = useState<WeekSettlement | null>(null);
+  const weeks = eligibilityByWeek(data).filter((w) => w.remaining > 0);
+  if (!weeks.length) return null;
+  return (
+    <div className="pending-surplus">
+      {weeks.map((w) => (
+        <button key={w.settlement.id} className="pill-warning" onClick={() => setOpen(w.settlement)}>
+          {periodLabel({ start: w.settlement.periodStart, end: w.settlement.periodEnd, days: 0, transition: false })} 還有結餘 $
+          {w.remaining.toLocaleString()} 待安排，點此存到目標
+        </button>
+      ))}
+      {open && (
+        <Sheet onClose={() => setOpen(null)} label="存到目標">
+          <h2 className="sheet-title">
+            存到目標｜{periodLabel({ start: open.periodStart, end: open.periodEnd, days: 0, transition: false })}
+          </h2>
+          <DepositPanel settlement={open} />
+          <button className="secondary block" onClick={() => setOpen(null)}>
+            完成
+          </button>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+/** 獎勵資格：從帳本即時計算，不另存數字。點數在 Week 03 定價後換算。 */
+export function EligibilityCard() {
+  const data = useLedger();
+  const weeks = eligibilityByWeek(data);
+  const last = weeks[weeks.length - 1];
+  const total = totalEligible(data);
+  return (
+    <div className="eligibility">
+      <span className="target-icon" aria-hidden>
+        ⭐
+      </span>
+      <span>
+        <strong>
+          {last ? `本週已累積 ${last.deposited.toLocaleString()} 元獎勵資格` : '還沒有獎勵資格'}
+        </strong>
+        <small className="muted">
+          {last ? `（${periodLabel({ start: last.settlement.periodStart, end: last.settlement.periodEnd, days: 0, transition: false })} 結算週）` : ''}
+          累計 {total.toLocaleString()} 元。把週結餘存到目標就會累積，點數在 Week 03 定價後換算。
+        </small>
+      </span>
+    </div>
+  );
+}
+
+/** 更正一筆結餘存入：改金額、換目標或刪除（誤記）。 */
+export function SurplusEditSheet({ tx, onClose, onDone }: { tx: Transaction; onClose: () => void; onDone: (msg: string) => void }) {
+  const data = useLedger();
+  const svc = useService();
+  const { error, busy, run } = useAction();
+  const d = readDeposit(tx);
+  const s = settlementOf(data, tx);
+  const [amount, setAmount] = useState(String(d.amount));
+  const [to, setTo] = useState(d.toEnvelopeId);
+  const [confirm, setConfirm] = useState(false);
+  const targets = savingTargets(data);
+  const amt = parseAmount(amount);
+  return (
+    <Sheet onClose={onClose} label="結餘存入">
+      <h2 className="sheet-title">週結餘存入</h2>
+      <p className="small">
+        {s ? `${periodLabel({ start: s.periodStart, end: s.periodEnd, days: 0, transition: false })} 結算週・` : ''}
+        {sourceText(data, d.sources, d.toEnvelopeId, d.amount)}
+      </p>
+      <p className="hint">記錯了才在這裡更正：獎勵資格會跟著更正後的金額調整。真正要用錢請用「提領」，已得的資格會保留。</p>
+      <label className="field-label">金額</label>
+      <AmountInput value={amount} onChange={setAmount} />
+      <div className="field-label">存到</div>
+      <div className="chips">
+        {targets.map((e) => (
+          <Chip key={e.id} active={to === e.id} onClick={() => setTo(e.id)}>
+            {envIcon(e)} {e.name}
+          </Chip>
+        ))}
+      </div>
+      <ErrorText error={error} />
+      <button
+        className="primary block"
+        disabled={busy || amt <= 0 || (amt === d.amount && to === d.toEnvelopeId)}
+        onClick={async () => {
+          if (await run(() => svc.editSurplusDeposit(tx.id, { amount: amt, toEnvelopeId: to }))) onDone('已更正結餘存入');
+        }}
+      >
+        儲存更正
+      </button>
+      {!confirm ? (
+        <button className="link danger" onClick={() => setConfirm(true)}>
+          刪除這筆（記錯了）
+        </button>
+      ) : (
+        <div className="confirm-box">
+          <p>刪除後錢回到原本的用途分帳，這週可存額與獎勵資格也一起收回。</p>
+          <div className="row">
+            <button className="secondary" onClick={() => setConfirm(false)}>
+              取消
+            </button>
+            <button className="danger-btn" disabled={busy} onClick={async () => (await run(() => svc.deleteTransaction(tx.id))) && onDone('已刪除結餘存入')}>
+              確定刪除
+            </button>
+          </div>
+        </div>
+      )}
+    </Sheet>
+  );
+}

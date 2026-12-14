@@ -4,11 +4,19 @@ import { formatMoney } from '../core/money';
 import { requestPersistentStorage, type PersistStatus } from '../storage/dexieRepository';
 import { Card, ErrorText, useAction, useLedger, useProfile, useService } from './common';
 import { summarizeProfile } from '../game/profile';
+import { currentStartDay, dailySummary } from '../core/week';
+import { weekdayLabel } from '../core/dates';
+import type { Navigate } from './App';
+import { Wardrobe } from './Character';
+import { Money, Sheet } from './common';
 import { WeekStartSetting } from './Week';
 
 const LAST_EXPORT_KEY = 'fg.lastExportAt';
 
-export function Settings() {
+export function Settings({ onNavigate, onToast }: { onNavigate: Navigate; onToast: (m: string) => void }) {
+  const svc = useService();
+  const [weekOpen, setWeekOpen] = useState(false);
+  const [wardrobe, setWardrobe] = useState(false);
   const [persist, setPersist] = useState<PersistStatus | null>(null);
   const standalone = window.matchMedia('(display-mode: standalone)').matches;
   const data = useLedger();
@@ -20,9 +28,68 @@ export function Settings() {
 
   return (
     <>
-      <h1 className="page-title">設定與資料管理</h1>
+      <h1 className="page-title">設定與備份</h1>
 
-      <WeekStartSetting />
+      <section className="card status-card">
+        <span className="target-icon" aria-hidden>
+          🛡️
+        </span>
+        <span>
+          <strong>本機儲存：{standalone ? 'PWA 已安裝' : '瀏覽器'}（IndexedDB）</strong>
+          <small className="muted">上次匯出備份：{lastExportText()}</small>
+        </span>
+      </section>
+
+      <h2 className="section-label">個人化與週結算規則</h2>
+      <ul className="settings-list card">
+        <li>
+          <button onClick={() => setWeekOpen(true)}>
+            <span>週結算起始日</span>
+            <span className="setting-value">
+              每{weekdayLabel(currentStartDay(data.weekConfigs, svc.today()).pending?.startDay ?? currentStartDay(data.weekConfigs, svc.today()).now)} ›
+            </span>
+          </button>
+        </li>
+        <li>
+          <button onClick={() => onNavigate('finance', 'budget')}>
+            <span>日常預算合計</span>
+            <span className="setting-value">
+              <Money value={dailySummary(data, svc.currentPeriod()).budget} /> ›
+            </span>
+          </button>
+        </li>
+        <li>
+          <button onClick={() => onNavigate('finance', 'accounts')}>
+            <span>信用卡週期設定</span>
+            <span className="setting-value">
+              {(() => {
+                const cards = data.accounts.filter((a) => !a.archivedAt && a.kind === 'credit_card');
+                const set = cards.filter((a) => a.card?.statementDay).length;
+                return cards.length ? `已設 ${set}/${cards.length} 張` : '尚無信用卡';
+              })()}{' '}
+              ›
+            </span>
+          </button>
+        </li>
+        <li>
+          <button onClick={() => setWardrobe(true)}>
+            <span>角色暱稱與外觀</span>
+            <span className="setting-value">{profile?.nickname || '未取暱稱'}（修改）›</span>
+          </button>
+        </li>
+        <li>
+          <button onClick={() => onToast('新手導覽在 Week 03 加入')}>
+            <span>重看「30 秒記帳新手導覽」</span>
+            <span className="setting-value muted">Week 03 ›</span>
+          </button>
+        </li>
+      </ul>
+      {weekOpen && (
+        <Sheet onClose={() => setWeekOpen(false)} label="週結算起始日">
+          <WeekStartSetting />
+        </Sheet>
+      )}
+      {wardrobe && <Wardrobe onClose={() => setWardrobe(false)} onToast={onToast} />}
 
       <Card title="資料安全狀態">
         <dl className="kv">
@@ -194,6 +261,8 @@ function PreviewTable({ incoming, current }: { incoming: LedgerSummary; current:
     ['帳戶', `${incoming.accounts} 個`, `${current.accounts} 個`],
     ['分帳', `${incoming.envelopes} 個`, `${current.envelopes} 個`],
     ['記帳紀錄', `${incoming.transactions} 筆`, `${current.transactions} 筆`],
+    ['儲蓄撲滿', `${incoming.savings} 個`, `${current.savings} 個`],
+    ['週結算', `${incoming.settlements} 週`, `${current.settlements} 週`],
     ['現金與銀行', formatMoney(incoming.cashTotal), formatMoney(current.cashTotal)],
     ['未分配', formatMoney(incoming.unassigned), formatMoney(current.unassigned)],
     ['信用卡欠款', formatMoney(incoming.cardDebt), formatMoney(current.cardDebt)],
@@ -223,4 +292,9 @@ function PreviewTable({ incoming, current }: { incoming: LedgerSummary; current:
       </tbody>
     </table>
   );
+}
+
+function lastExportText() {
+  const last = localStorage.getItem(LAST_EXPORT_KEY);
+  return last ? new Date(last).toLocaleString('zh-TW') : '尚未匯出';
 }

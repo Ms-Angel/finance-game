@@ -71,6 +71,8 @@ export interface LedgerMeta {
   createdAt: string;
   lastModifiedAt: string;
   timezone: 'Asia/Taipei';
+  /** 目前啟用的點價版本；新結算的週會綁定這個版本。尚未定價時為空。 */
+  pricingVersion?: string;
 }
 
 // ───────────── Week 02：預算、週結算、分期、儲蓄目標、獎勵 ─────────────
@@ -118,6 +120,8 @@ export interface WeekSettlement {
   settledAt: string;
   lines: SettlementLine[];
   reviews: SettlementReview[];
+  /** 點價版本（Week 03 起）：這週的獎勵資格用哪一版點價換算。之後改價也沿用原版本。 */
+  pricingVersion?: string;
 }
 
 export interface InstallmentPeriod {

@@ -1,76 +1,114 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Envelope, EnvelopeKind } from '../core/types';
-import { AmountInput, Card, ErrorText, Money, parseAmount, useAction, useBalances, useLedger, useService } from './common';
-import { GoalsCard } from './Goals';
-import { BudgetEditor, budgetText } from './Week';
-
-const KIND_LABEL: Record<EnvelopeKind, string> = {
-  spending: '用途',
-  piggy: '撲滿',
-  goal: '儲蓄目標',
-  card_reserve: '待繳卡費',
-};
+import { backfillItems, dailySummary } from '../core/week';
+import { AmountInput, Card, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
+import { envIcon, IconTile } from './icons';
+import { PendingSurplus } from './Surplus';
+import { BackfillList, Bar, BudgetEditor, budgetText, SettlePrompt } from './Week';
 
 const UNASSIGNED = '__unassigned__';
 
-export function Envelopes() {
+/** 帳務 ① 分帳預算與調撥。剩餘合計與首頁「本週還可用」是同一個計算。 */
+export function BudgetTab() {
   const data = useLedger();
   const bal = useBalances();
-  const envs = data.envelopes.filter((e) => !e.archivedAt);
-  // 有儲蓄目標設定的分帳顯示在「儲蓄目標」卡片；舊版建立、沒有目標設定的目標分帳仍列在這裡
-  const goalEnvIds = new Set(data.goals.filter((g) => !g.archivedAt).map((g) => g.envelopeId));
-  const normal = envs.filter((e) => e.kind !== 'card_reserve' && !goalEnvIds.has(e.id));
   const svc = useService();
   const period = svc.currentPeriod();
+  const sum = useMemo(() => dailySummary(data, period), [data, period]);
+  const budgeted = new Set(sum.lines.map((l) => l.envelope.id));
+  const others = data.envelopes.filter((e) => !e.archivedAt && e.kind === 'spending' && !budgeted.has(e.id));
   const [budgetFor, setBudgetFor] = useState<Envelope | null>(null);
+  const [allocate, setAllocate] = useState(false);
   const { error: fixError, run: runFix } = useAction();
-  const reserves = envs.filter((e) => e.kind === 'card_reserve');
+  const reserves = data.envelopes.filter((e) => !e.archivedAt && e.kind === 'card_reserve');
+  const backfill = backfillItems(data).length > 0;
+
+  const fix = (e: Envelope, v: number) =>
+    v < 0 && (
+      <button className="link small" onClick={() => runFix(() => svc.allocate({ toEnvelopeId: e.id, amount: -v, memo: '補足缺口' }))}>
+        從未分配補足
+      </button>
+    );
 
   return (
     <>
-      <h1 className="page-title">分帳預算</h1>
-
-      <Card title="對帳">
-        <div className="recon">
-          <span>現金與銀行</span>
-          <Money value={bal.cashTotal} />
-          <span>＝ 分帳合計</span>
-          <Money value={bal.envelopeTotal - bal.cardReserveTotal} />
-          <span>＋ 待繳卡費準備</span>
-          <Money value={bal.cardReserveTotal} />
-          <span>＋ 未分配</span>
-          <Money value={bal.unassigned} />
+      <SettlePrompt />
+      <PendingSurplus />
+      {sum.lines.length > 0 && (
+        <div className="sync-box">
+          <strong>
+            日常預算剩餘合計：<Money value={sum.remaining} />
+          </strong>
+          <small>＝ 首頁顯示的「本週還可用 {sum.remaining < 0 ? '−' : ''}${Math.abs(sum.remaining).toLocaleString()}」（預算 ${sum.budget.toLocaleString()}・已用 ${sum.spent.toLocaleString()}）</small>
         </div>
-      </Card>
+      )}
+      {backfill && (
+        <Card>
+          <BackfillList />
+        </Card>
+      )}
 
-      <AllocateForm />
+      {sum.lines.map((l) => {
+        const v = bal.envelope.get(l.envelope.id) ?? 0;
+        return (
+          <section key={l.envelope.id} className="card budget-card">
+            <div className="budget-head">
+              <IconTile icon={envIcon(l.envelope)} />
+              <span className="grow">
+                <strong>{l.envelope.name}</strong>
+                <small className="muted">
+                  已用 <Money value={l.spent} /> / <Money value={l.budget} />
+                </small>
+              </span>
+              <span className={`budget-left ${l.remaining < 0 ? 'over' : ''}`}>
+                {l.remaining < 0 ? '超出 ' : '剩 '}
+                <Money value={Math.abs(l.remaining)} />
+              </span>
+            </div>
+            <Bar used={l.spent} total={l.budget} />
+            <div className="budget-foot">
+              <small className="muted">
+                分帳內實際有 <Money value={v} />
+              </small>
+              {fix(l.envelope, v)}
+              <button className="link small" onClick={() => setBudgetFor(l.envelope)}>
+                {budgetText(data.budgetRules, l.envelope.id, period.start)} ›
+              </button>
+            </div>
+          </section>
+        );
+      })}
 
-      <Card title="分帳" action={<AddEnvelope />}>
-        {normal.length === 0 && <p className="muted">還沒有分帳。新增「餐費」「日用」等用途吧。</p>}
+      <section className="card unassigned-card">
+        <IconTile icon="💰" tone="coral" />
+        <span className="grow">
+          <strong>
+            尚未分配資金：<Money value={bal.unassigned} />
+          </strong>
+          <small className="muted">可隨時調撥補貼分帳或存入撲滿</small>
+        </span>
+        <button className="primary" onClick={() => setAllocate(true)}>
+          調撥
+        </button>
+      </section>
+
+      <Card title={sum.lines.length ? '其他分帳' : '分帳'} action={<AddEnvelope />}>
+        {others.length === 0 && sum.lines.length === 0 && <p className="muted">還沒有分帳。新增「餐飲」「日用」「交通」等用途，再設定每週預算吧。</p>}
+        {others.length === 0 && sum.lines.length > 0 && <p className="muted small">所有用途都設了預算。</p>}
         <ul className="list">
-          {normal.map((e) => {
+          {others.map((e) => {
             const v = bal.envelope.get(e.id) ?? 0;
-            const bt = budgetText(data.budgetRules, e.id, period.start);
             return (
               <li key={e.id} className="env-row">
                 <span>
-                  {e.name} <small className="tag">{KIND_LABEL[e.kind]}</small>
-                  {e.kind === 'spending' && (
-                    <button className="link small" onClick={() => setBudgetFor(e)}>
-                      {bt || '設定預算'}
-                    </button>
-                  )}
+                  {envIcon(e)} {e.name}
+                  <button className="link small" onClick={() => setBudgetFor(e)}>
+                    設定預算
+                  </button>
                 </span>
                 <span className="env-right">
                   <Money value={v} />
-                  {v < 0 && (
-                    <button
-                      className="link small"
-                      onClick={() => runFix(() => svc.allocate({ toEnvelopeId: e.id, amount: -v, memo: '補足缺口' }))}
-                    >
-                      從未分配補足
-                    </button>
-                  )}
+                  {fix(e, v)}
                 </span>
               </li>
             );
@@ -79,37 +117,54 @@ export function Envelopes() {
         <ErrorText error={fixError} />
       </Card>
 
-      <GoalsCard />
-      {budgetFor && <BudgetEditor envelope={budgetFor} onClose={() => setBudgetFor(null)} />}
-
-      {reserves.length > 0 && (
-        <Card title="待繳卡費準備（刷卡時自動移入）">
+      <Card title="對帳">
+        <div className="recon">
+          <span>現金與銀行</span>
+          <Money value={bal.cashTotal} />
+          <span>＝ 分帳合計（含撲滿）</span>
+          <Money value={bal.envelopeTotal - bal.cardReserveTotal} />
+          <span>＋ 待繳卡費準備</span>
+          <Money value={bal.cardReserveTotal} />
+          <span>＋ 未分配</span>
+          <Money value={bal.unassigned} />
+        </div>
+        {reserves.length > 0 && (
           <ul className="list">
             {reserves.map((e) => (
               <li key={e.id}>
-                <span>{e.name}</span>
+                <span className="small">{e.name}（刷卡時自動移入）</span>
                 <Money value={bal.envelope.get(e.id) ?? 0} />
               </li>
             ))}
           </ul>
-        </Card>
+        )}
+      </Card>
+      <p className="hint center">貼心規則：只有實際支出會扣分帳，繳卡費與轉帳不重複扣。</p>
+
+      {budgetFor && <BudgetEditor envelope={budgetFor} onClose={() => setBudgetFor(null)} />}
+      {allocate && (
+        <Sheet onClose={() => setAllocate(false)} label="分配與調撥">
+          <h2 className="sheet-title">分配／調撥</h2>
+          <AllocateForm />
+        </Sheet>
       )}
     </>
   );
 }
 
-function AllocateForm() {
+/** 分帳之間移動錢；from/to 可預設（例如撲滿的手動存入、提領）。 */
+export function AllocateForm({ presetFrom, presetTo, onDone }: { presetFrom?: string; presetTo?: string; onDone?: (msg: string) => void }) {
   const data = useLedger();
   const bal = useBalances();
   const svc = useService();
   const { error, busy, run } = useAction();
   const envs = data.envelopes.filter((e) => !e.archivedAt && e.kind !== 'card_reserve');
-  const [from, setFrom] = useState(UNASSIGNED);
-  const [to, setTo] = useState('');
+  const [from, setFrom] = useState(presetFrom ?? UNASSIGNED);
+  const [to, setTo] = useState(presetTo ?? '');
   const [amount, setAmount] = useState('');
   const [done, setDone] = useState<string | null>(null);
 
-  if (envs.length === 0) return null;
+  if (envs.length === 0) return <p className="muted">先新增分帳。</p>;
 
   const opt = (id: string) => {
     if (id === UNASSIGNED) return `未分配（${bal.unassigned.toLocaleString()}）`;
@@ -119,7 +174,7 @@ function AllocateForm() {
   const ids = [UNASSIGNED, ...envs.map((e) => e.id)];
 
   return (
-    <Card title="分配／調撥">
+    <div className="inline-form">
       <div className="row">
         <label className="grow">
           <span className="field-label">從</span>
@@ -145,7 +200,7 @@ function AllocateForm() {
           </select>
         </label>
       </div>
-      <AmountInput value={amount} onChange={setAmount} />
+      <AmountInput value={amount} onChange={setAmount} autoFocus />
       <ErrorText error={error} />
       {done && <p className="ok">{done}</p>}
       <button
@@ -162,37 +217,35 @@ function AllocateForm() {
           );
           if (ok) {
             setAmount('');
-            setDone(`已移動 $${amt.toLocaleString()}`);
+            const msg = `已移動 $${amt.toLocaleString()}`;
+            setDone(msg);
+            onDone?.(msg);
           }
         }}
       >
         確認移動
       </button>
-    </Card>
+    </div>
   );
 }
 
-function AddEnvelope() {
+export function AddEnvelope({ kind: fixedKind, label = '＋ 新增' }: { kind?: EnvelopeKind; label?: string }) {
   const svc = useService();
   const { error, busy, run } = useAction();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<EnvelopeKind>('spending');
+  const kind = fixedKind ?? 'spending';
 
   if (!open) {
     return (
       <button className="link" onClick={() => setOpen(true)}>
-        ＋ 新增
+        {label}
       </button>
     );
   }
   return (
     <div className="inline-form">
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="名稱，例如：餐費" autoFocus />
-      <select value={kind} onChange={(e) => setKind(e.target.value as EnvelopeKind)}>
-        <option value="spending">用途</option>
-        <option value="piggy">無目的撲滿</option>
-      </select>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'piggy' ? '名稱，例如：無目的撲滿' : '名稱，例如：餐飲'} autoFocus />
       <ErrorText error={error} />
       <div className="row">
         <button className="secondary" onClick={() => setOpen(false)}>

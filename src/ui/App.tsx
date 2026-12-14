@@ -4,56 +4,52 @@ import { ServiceContext, useLedger, useProfile } from './common';
 import { CharacterCreator } from './Character';
 import { Home } from './Home';
 import { QuickEntry } from './QuickEntry';
-import { Envelopes } from './Envelopes';
-import { Accounts } from './Accounts';
+import { Finance, type FinanceTab } from './Finance';
+import { History } from './History';
 import { Settings } from './Settings';
+import { LineIcon } from './icons';
 
-export type Tab = 'home' | 'envelopes' | 'accounts' | 'settings';
+/** 底部固定五鍵：首頁｜明細｜＋記一筆｜帳務｜設定 */
+export type Tab = 'home' | 'history' | 'finance' | 'settings';
+export type Navigate = (tab: Tab, sub?: FinanceTab) => void;
 
 const NAV: { tab: Tab; icon: string; label: string }[] = [
-  { tab: 'home', icon: '🏠', label: '小屋' },
-  { tab: 'envelopes', icon: '🗂️', label: '分帳' },
-  { tab: 'accounts', icon: '💳', label: '帳戶卡費' },
-  { tab: 'settings', icon: '⚙️', label: '設定' },
+  { tab: 'home', icon: 'home', label: '首頁' },
+  { tab: 'history', icon: 'list', label: '明細' },
+  { tab: 'finance', icon: 'wallet', label: '帳務' },
+  { tab: 'settings', icon: 'gear', label: '設定' },
 ];
 
 export function App({ service }: { service: LedgerService }) {
-  const [tab, setTab] = useState<Tab>('home');
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2200);
-    return () => clearTimeout(t);
-  }, [toast]);
-
   return (
     <ServiceContext.Provider value={service}>
-      <Shell tab={tab} setTab={setTab} sheetOpen={sheetOpen} setSheetOpen={setSheetOpen} toast={toast} setToast={setToast} />
+      <Shell />
     </ServiceContext.Provider>
   );
 }
 
-function Shell({
-  tab,
-  setTab,
-  sheetOpen,
-  setSheetOpen,
-  toast,
-  setToast,
-}: {
-  tab: Tab;
-  setTab: (t: Tab) => void;
-  sheetOpen: boolean;
-  setSheetOpen: (b: boolean) => void;
-  toast: string | null;
-  setToast: (m: string | null) => void;
-}) {
+function Shell() {
+  const [tab, setTab] = useState<Tab>('home');
+  const [financeTab, setFinanceTab] = useState<FinanceTab>('budget');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
   const profile = useProfile();
   // 升級前就有帳本的玩家（帳戶或紀錄已存在），開場文字不同
   const data = useLedger();
   const [upgraded] = useState(() => data.accounts.length > 0 || data.transactions.length > 0);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2400);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const go: Navigate = (t, sub) => {
+    if (sub) setFinanceTab(sub);
+    setTab(t);
+    window.scrollTo(0, 0);
+  };
+
   if (!profile?.onboardingDone) {
     return (
       <div className="app">
@@ -64,60 +60,54 @@ function Shell({
     );
   }
   return (
-      <div className="app">
-        <main className="page">
-          {tab === 'home' && <Home onNavigate={setTab} onQuickAdd={() => setSheetOpen(true)} onToast={setToast} />}
-          {tab === 'envelopes' && <Envelopes />}
-          {tab === 'accounts' && <Accounts />}
-          {tab === 'settings' && <Settings />}
-        </main>
+    <div className="app">
+      <main className="page">
+        {tab === 'home' && <Home onNavigate={go} onQuickAdd={() => setSheetOpen(true)} onToast={setToast} />}
+        {tab === 'history' && <History onToast={setToast} />}
+        {tab === 'finance' && <Finance tab={financeTab} onTab={setFinanceTab} onToast={setToast} />}
+        {tab === 'settings' && <Settings onNavigate={go} onToast={setToast} />}
+      </main>
 
-        {toast && <div className="toast" role="status">{toast}</div>}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
 
-        <nav className="bottom-nav">
-          {NAV.slice(0, 2).map((n) => (
-            <NavButton key={n.tab} {...n} active={tab === n.tab} onClick={() => setTab(n.tab)} />
-          ))}
-          <button className="fab" aria-label="快速記帳" onClick={() => setSheetOpen(true)}>
+      <nav className="bottom-nav">
+        {NAV.slice(0, 2).map((n) => (
+          <NavButton key={n.tab} {...n} active={tab === n.tab} onClick={() => go(n.tab)} />
+        ))}
+        <button className="fab-wrap" aria-label="記一筆" onClick={() => setSheetOpen(true)}>
+          <span className="fab" aria-hidden>
             ＋
-          </button>
-          {NAV.slice(2).map((n) => (
-            <NavButton key={n.tab} {...n} active={tab === n.tab} onClick={() => setTab(n.tab)} />
-          ))}
-        </nav>
+          </span>
+          <small>記一筆</small>
+        </button>
+        {NAV.slice(2).map((n) => (
+          <NavButton key={n.tab} {...n} active={tab === n.tab} onClick={() => go(n.tab)} />
+        ))}
+      </nav>
 
-        {sheetOpen && (
-          <QuickEntry
-            onClose={() => setSheetOpen(false)}
-            onSaved={(msg) => {
-              setSheetOpen(false);
-              setToast(msg);
-            }}
-          />
-        )}
-      </div>
+      {sheetOpen && (
+        <QuickEntry
+          onClose={() => setSheetOpen(false)}
+          onSaved={(msg) => {
+            setSheetOpen(false);
+            setToast(msg);
+          }}
+        />
+      )}
+    </div>
   );
 }
 
-function NavButton({
-  icon,
-  label,
-  active,
-  onClick,
-}: {
-  icon: string;
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
+function NavButton({ icon, label, active, onClick }: { icon: string; label: string; active: boolean; onClick: () => void }) {
   return (
-    <button
-      className={`nav-btn ${active ? 'active' : ''}`}
-      aria-label={label}
-      aria-current={active ? 'page' : undefined}
-      onClick={onClick}
-    >
-      <span aria-hidden>{icon}</span>
+    <button className={`nav-btn ${active ? 'active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClick}>
+      <span className="nav-icon">
+        <LineIcon name={icon} />
+      </span>
       <small>{label}</small>
     </button>
   );

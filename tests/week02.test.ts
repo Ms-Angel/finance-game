@@ -7,7 +7,8 @@ import { LedgerService } from '../src/app/ledgerService';
 import { buildSchedule, cardStatus, statementOnOrAfter } from '../src/core/card';
 import { pointsBalance } from '../src/core/goals';
 import { computeBalances } from '../src/core/ledger';
-import { backfillItems, budgetLines, periodFor, spentIn, transferable, unsettledPeriods } from '../src/core/week';
+import { depositable } from '../src/core/surplus';
+import { backfillItems, budgetLines, periodFor, spentIn, unsettledPeriods } from '../src/core/week';
 import { MemoryRepository } from '../src/storage/repository';
 
 /** 可調整日期的時鐘：時間設在台灣上午 10 點。 */
@@ -107,14 +108,14 @@ describe('F03 週結算與結餘轉撲滿', () => {
     const s = await next.settle(p);
     expect(s.lines).toEqual([{ envelopeId: food.id, budget: 2_100, spent: 2_000 }]);
     const cash = computeBalances(next.snapshot).cashTotal;
-    await next.transferSurplus({ settlementId: s.id, envelopeId: food.id, toEnvelopeId: piggy.id, amount: 100 });
+    await next.depositSurplus({ opId: 'op-1', settlementId: s.id, toEnvelopeId: piggy.id, amount: 100 });
     expect(env(next, piggy.id)).toBe(100);
     expect(env(next, food.id)).toBe(5_000 - 2_000 - 100);
     expect(computeBalances(next.snapshot).cashTotal).toBe(cash);
-    expect(transferable(next.snapshot, s, food.id)).toBe(0);
+    expect(depositable(next.snapshot, s)).toBe(0);
     await expect(
-      next.transferSurplus({ settlementId: s.id, envelopeId: food.id, toEnvelopeId: piggy.id, amount: 1 }),
-    ).rejects.toThrow('已經轉完');
+      next.depositSurplus({ opId: 'op-2', settlementId: s.id, toEnvelopeId: piggy.id, amount: 1 }),
+    ).rejects.toThrow('沒有可存的結餘');
   });
 
   it('這週還沒結束不能結算；要從最舊的週開始結算', async () => {
@@ -291,7 +292,7 @@ describe('D5 補記已結算週', () => {
     await svc.expense({ accountId: bank.id, envelopeId: food.id, amount: 2_000 });
     const app = await reopen('2026-12-22');
     const s = await app.settle(unsettledPeriods(app.snapshot, app.today())[0]);
-    await app.transferSurplus({ settlementId: s.id, envelopeId: food.id, toEnvelopeId: piggy.id, amount: 100 });
+    await app.depositSurplus({ opId: 'op-1', settlementId: s.id, toEnvelopeId: piggy.id, amount: 100 });
     await app.expense({ accountId: bank.id, envelopeId: food.id, amount: 150, date: '2026-12-18', memo: '補記晚餐' });
     expect(app.snapshot.settlements[0].lines[0].spent).toBe(2_000);
     const items = backfillItems(app.snapshot);

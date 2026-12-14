@@ -34,8 +34,13 @@ export function useBalances() {
   return useMemo(() => computeBalances(data), [data]);
 }
 
-export function Money({ value, className = '' }: { value: number; className?: string }) {
-  return <span className={`num ${value < 0 ? 'neg' : ''} ${className}`}>{formatMoney(value)}</span>;
+export function Money({ value, className = '', signed }: { value: number; className?: string; signed?: boolean }) {
+  return (
+    <span className={`num ${value < 0 ? 'neg' : ''} ${className}`}>
+      {signed && value > 0 ? '+' : ''}
+      {formatMoney(value)}
+    </span>
+  );
 }
 
 /** 金額輸入：只接受整數元。 */

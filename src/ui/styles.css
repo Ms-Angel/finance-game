@@ -740,3 +740,560 @@ button.link.danger {
 .inline-count{display:inline-flex;align-items:center;gap:4px}
 .inline-count input{width:3.2em;text-align:center}
 .small{font-size:.82rem}
+
+/* ───────────── V0.4 五鍵 UI（定案 12/15：珊瑚主色、放大圖示） ───────────── */
+:root {
+  --color-primary: #e0705a;
+  --color-primary-soft: #fde8e2;
+  --color-green-soft: #e4f1ea;
+  --color-blue-soft: #e8ebf7;
+}
+button.primary,
+.file-btn {
+  background: var(--color-primary);
+}
+button.link {
+  color: var(--color-primary);
+}
+.chip.active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+.segmented.tabs button.active {
+  color: var(--color-text-primary);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+}
+
+/* 底部五鍵 */
+.bottom-nav {
+  z-index: 5;
+}
+.nav-btn,
+.fab-wrap {
+  min-height: 56px;
+  font-size: 0.8rem;
+}
+.nav-btn .nav-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 32px;
+  border-radius: 12px;
+}
+.nav-btn.active {
+  color: var(--color-primary);
+}
+.nav-btn.active .nav-icon {
+  background: var(--color-primary-soft);
+}
+.fab-wrap {
+  border: none;
+  background: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-primary);
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+.fab-wrap .fab {
+  display: grid;
+  place-items: center;
+  margin-top: -30px;
+  background: var(--color-primary);
+  line-height: 1;
+}
+
+/* 共用 */
+.icon-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 1.5rem;
+  background: #fbeee0;
+}
+.icon-tile.green {
+  background: var(--color-green-soft);
+}
+.icon-tile.blue {
+  background: var(--color-blue-soft);
+}
+.icon-tile.coral {
+  background: var(--color-primary-soft);
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.center {
+  text-align: center;
+}
+.num.pos {
+  color: var(--color-positive);
+}
+.section-label {
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+  margin: 4px 4px -4px;
+}
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 首頁 */
+.stage .capsule {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.94);
+  font-weight: 700;
+  font-size: 0.95rem;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.08);
+  cursor: pointer;
+}
+.stage .capsule span {
+  font-size: 1.3rem;
+}
+.cap-wardrobe {
+  top: 30%;
+  left: 6%;
+}
+.cap-piggy {
+  top: 38%;
+  right: 6%;
+}
+.cap-shop {
+  bottom: 6%;
+  right: 6%;
+}
+.hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  border: none;
+  width: 100%;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.hero-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.hero-label {
+  font-size: 1.05rem;
+  margin: 0;
+}
+.hero-num {
+  font-size: 2.3rem;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+.hero-num.green {
+  color: var(--color-positive);
+  font-size: 1.8rem;
+}
+.hero-num.neg {
+  color: var(--color-warning-soft);
+}
+.hero-card .bar {
+  height: 12px;
+  border-radius: 6px;
+}
+.hero-card .bar > span {
+  border-radius: 6px;
+}
+
+/* 交易列 */
+.tx-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--color-border);
+  background: #fffdfa;
+  border-radius: 14px;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  min-height: 64px;
+}
+.tx-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tx-text strong {
+  font-size: 1rem;
+}
+.tx-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tx-item .num {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+/* 明細 */
+.month-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 99px;
+  background: var(--color-surface);
+  font-weight: 600;
+}
+.month-switch button {
+  border: none;
+  background: none;
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+select.filter {
+  width: auto;
+  max-width: 45%;
+}
+.month-total {
+  display: flex;
+  justify-content: space-between;
+  background: #fdf3e1;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-weight: 600;
+}
+.month-total span:first-child {
+  color: var(--color-primary);
+}
+.month-total span:last-child {
+  color: var(--color-positive);
+}
+.day-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.day-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+/* 帳務 ① */
+.sync-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--color-green-soft);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.sync-box small {
+  color: var(--color-positive);
+}
+.budget-card,
+.goal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.budget-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.budget-head .grow {
+  display: flex;
+  flex-direction: column;
+}
+.budget-left {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--color-primary);
+  white-space: nowrap;
+}
+.budget-left.over,
+.budget-left.over .num {
+  color: var(--color-warning-soft);
+}
+.budget-card .bar,
+.goal-card .bar {
+  height: 10px;
+  border-radius: 5px;
+}
+.budget-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.unassigned-card,
+.total-card,
+.status-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.unassigned-card {
+  background: #fff8ea;
+  border: 1px solid #f3d9a8;
+}
+.total-card .grow,
+.unassigned-card .grow,
+.status-card > span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+.goal-num {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+
+/* 信用卡三區 */
+.credit {
+  border: 2px solid var(--color-debt-card);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-top: 8px;
+}
+.credit-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--color-debt-card);
+  color: #fff;
+  padding: 10px 14px;
+  font-weight: 700;
+}
+.link.light {
+  color: #fff;
+}
+.credit-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.debt-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.tile {
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.tile small {
+  font-size: 0.8rem;
+}
+.tile.due {
+  background: #fdebe8;
+  color: #c0533f;
+}
+.tile.future {
+  background: var(--color-blue-soft);
+  color: var(--color-debt-card);
+}
+.tile-num {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: var(--color-text-primary);
+}
+.unbilled {
+  margin: -2px 4px 0;
+  color: #c0533f;
+}
+.debt-total {
+  display: flex;
+  justify-content: space-between;
+  background: var(--color-bg-base);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-weight: 600;
+}
+button.primary.card-pay {
+  background: var(--color-debt-card);
+}
+
+/* 存到目標 */
+.celebrate {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: var(--color-primary);
+  margin: 4px 0;
+  text-align: center;
+}
+.deposit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.target-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 2px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  padding: 10px;
+  text-align: left;
+  cursor: pointer;
+  min-height: 64px;
+}
+.target > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.target.active {
+  border-color: var(--color-positive);
+  background: var(--color-green-soft);
+}
+.target-icon {
+  font-size: 1.7rem;
+}
+.source-line {
+  background: #fff8ea;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 0;
+  font-weight: 600;
+}
+.success-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 2px solid var(--color-positive);
+  background: var(--color-green-soft);
+  border-radius: 14px;
+  padding: 12px;
+}
+.eligibility {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff8ea;
+  border: 1px solid #f3d9a8;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.eligibility > span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+.pending-surplus {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 設定 */
+.settings-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 14px;
+}
+.settings-list li + li {
+  border-top: 1px solid var(--color-border);
+}
+.settings-list button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 56px;
+  border: none;
+  background: none;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.setting-value {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.chip-icon {
+  font-size: 1.15rem;
+}
+.chip-left {
+  font-weight: 700;
+  color: var(--color-primary);
+  font-size: 0.85rem;
+}
+.chip-left.neg {
+  color: var(--color-warning-soft);
+}
+
+/* 首頁小屋：4:3，讓「本週還可用」在第一屏就看得到 */
+.stage.home-stage {
+  aspect-ratio: 4 / 3;
+}
+.home-stage .stage-placeholder .stage-avatar {
+  height: 74%;
+}
+.home-stage .stage-placeholder p {
+  margin-top: 0;
+}
+.cap-wardrobe {
+  top: 14%;
+  left: 4%;
+}
+.cap-piggy {
+  top: 44%;
+  right: 4%;
+}
+.cap-shop {
+  bottom: 5%;
+  right: 4%;
+}
+
+.unassigned-card,
+.total-card,
+.status-card {
+  flex-direction: row;
+  text-align: left;
+}
+.toggle-row {
+  display: flex;
+  justify-content: flex-end;
+}

@@ -4,7 +4,7 @@
  */
 import { weeklyToDailyAmounts } from './budget';
 import { addDays, diffDays, maxDate, weekday } from './dates';
-import { activeTransactions, computeBalances, makeAllocation, type TxBase } from './ledger';
+import { activeTransactions } from './ledger';
 import { assertInt, FinanceError, isDateString } from './money';
 import type {
   BudgetRule,
@@ -169,6 +169,22 @@ export function budgetLines(data: LedgerData, period: Period): BudgetLine[] {
   return out;
 }
 
+/**
+ * UI-02：本週日常預算還可用＝所有設了預算的用途「預算 − 已用」合計（超支的用途也算進去）。
+ * 首頁、帳務 → 分帳預算都用這個函式，數字一定一致。
+ */
+export function dailySummary(data: LedgerData, period: Period) {
+  const lines = budgetLines(data, period);
+  const budget = lines.reduce((a, l) => a + l.budget, 0);
+  const spent = lines.reduce((a, l) => a + l.spent, 0);
+  return { lines, budget, spent, remaining: budget - spent };
+}
+
+/** 某用途本週還剩多少預算；沒設預算時為 undefined。 */
+export function remainingFor(data: LedgerData, period: Period, envelopeId: string): number | undefined {
+  return budgetLines(data, period).find((l) => l.envelope.id === envelopeId)?.remaining;
+}
+
 // ───────────────────────── 週結算 ─────────────────────────
 
 export function lastSettlement(data: LedgerData): WeekSettlement | undefined {
@@ -205,44 +221,9 @@ export function makeSettlement(data: LedgerData, period: Period, today: string, 
     budget: l.budget,
     spent: l.spent,
   }));
-  return { id: p.id, periodStart: period.start, periodEnd: period.end, days: period.days, settledAt: p.now, lines, reviews: [] };
-}
-
-export const settlementRef = (s: WeekSettlement, envelopeId: string) => `settlement:${s.id}:${envelopeId}`;
-
-/** 這週結餘已轉出多少（轉撲滿、轉目標）。 */
-export function transferredFrom(data: LedgerData, s: WeekSettlement, envelopeId: string): number {
-  const ref = settlementRef(s, envelopeId);
-  return activeTransactions(data.transactions)
-    .filter((t) => t.ref === ref)
-    .reduce((sum, t) => sum + (t.postings.find((p) => p.envelopeId === envelopeId)?.amount ?? 0) * -1, 0);
-}
-
-/** 這週結餘還能轉出的金額：結餘 − 已轉出，且不超過分帳目前餘額。 */
-export function transferable(data: LedgerData, s: WeekSettlement, envelopeId: string): number {
-  const line = s.lines.find((l) => l.envelopeId === envelopeId);
-  if (!line) return 0;
-  const left = line.budget - line.spent - transferredFrom(data, s, envelopeId);
-  const bal = computeBalances(data).envelope.get(envelopeId) ?? 0;
-  return Math.max(0, Math.min(left, bal));
-}
-
-/**
- * F03：把結算週的結餘轉入撲滿或儲蓄目標。實體現金總額不變；同一筆結餘不能轉兩次。
- */
-export function makeSettlementTransfer(
-  data: LedgerData,
-  base: TxBase,
-  p: { settlementId: string; envelopeId: string; toEnvelopeId: string; amount: number },
-): Transaction {
-  const s = data.settlements.find((x) => x.id === p.settlementId);
-  if (!s) throw new FinanceError('找不到這次結算');
-  const to = data.envelopes.find((e) => e.id === p.toEnvelopeId);
-  if (!to || (to.kind !== 'piggy' && to.kind !== 'goal')) throw new FinanceError('結餘只能轉入撲滿或儲蓄目標');
-  const max = transferable(data, s, p.envelopeId);
-  if (p.amount > max) throw new FinanceError(max ? `這週結餘最多還能轉 ${max} 元` : '這週結餘已經轉完或沒有結餘');
-  const tx = makeAllocation(data, base, { fromEnvelopeId: p.envelopeId, toEnvelopeId: p.toEnvelopeId, amount: p.amount });
-  return { ...tx, ref: settlementRef(s, p.envelopeId) };
+  const s: WeekSettlement = { id: p.id, periodStart: period.start, periodEnd: period.end, days: period.days, settledAt: p.now, lines, reviews: [] };
+  if (data.meta.pricingVersion) s.pricingVersion = data.meta.pricingVersion;
+  return s;
 }
 
 // ───────────────────────── D5：補記已結算週 ─────────────────────────

@@ -14,7 +14,7 @@ import type { LedgerData, Transaction, TransactionKind } from './types';
 /** 分期與退款由系統產生，不能用一般編輯畫面修改。 */
 export const SYSTEM_TX_MESSAGE = '這筆是分期或退款紀錄，請到信用卡的分期管理處理';
 export const EDITABLE_KINDS: TransactionKind[] = ['income', 'expense', 'transfer', 'allocate', 'card_payment', 'opening_balance'];
-export const isEditableTx = (tx: Transaction) => EDITABLE_KINDS.includes(tx.kind);
+export const isEditableTx = (tx: Transaction) => EDITABLE_KINDS.includes(tx.kind) && !tx.ref?.startsWith('surplus:');
 
 /** 從交易分錄還原出「使用者輸入的欄位」，供編輯畫面使用。 */
 export interface TxFields {

@@ -12,6 +12,8 @@ import {
   useLedger,
   useService,
 } from './common';
+import { remainingFor } from '../core/week';
+import { envIcon } from './icons';
 
 type Mode = 'expense' | 'income' | 'transfer' | 'refund';
 const LAST_ACCOUNT_KEY = 'fg.lastExpenseAccount';
@@ -26,7 +28,10 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
 
   const accounts = data.accounts.filter((a) => !a.archivedAt);
   const cashLike = accounts.filter((a) => a.kind !== 'credit_card');
-  const spendEnvs = data.envelopes.filter((e) => !e.archivedAt && e.kind !== 'card_reserve');
+  const spendEnvs = data.envelopes
+    .filter((e) => !e.archivedAt && e.kind !== 'card_reserve')
+    .sort((a, b) => Number(a.kind !== 'spending') - Number(b.kind !== 'spending') || a.order - b.order);
+  const period = svc.currentPeriod();
 
   const [mode, setMode] = useState<Mode>('expense');
   const [amount, setAmount] = useState('');
@@ -60,7 +65,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
   if (accounts.length === 0) {
     return (
       <Sheet onClose={onClose}>
-        <p>請先到「帳戶卡費」新增帳戶。</p>
+        <p>請先到「帳務 → 帳戶與卡費」新增帳戶。</p>
       </Sheet>
     );
   }
@@ -129,11 +134,19 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
 
       {(mode === 'expense' || mode === 'refund') && (
         <>
-          <div className="field-label">{mode === 'refund' ? '退回哪個用途' : '支出用途'}</div>
+          <div className="field-label">{mode === 'refund' ? '退回哪個用途' : '花在哪個預算（即時顯示本週剩餘）'}</div>
           <div className="chips">
             {spendEnvs.map((e) => (
               <Chip key={e.id} active={envelopeId === e.id} onClick={() => setEnvelopeId(e.id)}>
-                {e.name} <Money value={bal.envelope.get(e.id) ?? 0} className="chip-num" />
+                <span className="chip-icon" aria-hidden>{envIcon(e)}</span> {e.name}{' '}
+                {(() => {
+                  const left = remainingFor(data, period, e.id);
+                  return left === undefined ? (
+                    <Money value={bal.envelope.get(e.id) ?? 0} className="chip-num" />
+                  ) : (
+                    <span className={`chip-left ${left < 0 ? 'neg' : ''}`}>{left < 0 ? '超出' : '剩'}${Math.abs(left).toLocaleString()}</span>
+                  );
+                })()}
               </Chip>
             ))}
             <Chip active={!envelopeId} onClick={() => setEnvelopeId(undefined)}>
@@ -185,7 +198,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
           {isInstallment ? (
             <p className="hint">
               每期約 ${Math.floor(amt / Math.max(n, 1)).toLocaleString()}，在每期帳單入帳那週才占用【{envName}】預算；購買當下和之後繳卡費都不會再扣。
-              {!account.card?.statementDay && ' 請先到「帳戶卡費」設定這張卡的結帳日。'}
+              {!account.card?.statementDay && ' 請先到「帳務 → 帳戶與卡費」設定這張卡的結帳日。'}
             </p>
           ) : (
             <p className="hint">
@@ -197,7 +210,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
       {mode === 'refund' && (
         <p className="hint">
           {account?.kind === 'credit_card'
-            ? `卡債減少 ${amt.toLocaleString()}，預算還回【${envName}】。分期消費的退款請到「帳戶卡費」的分期項目處理。`
+            ? `卡債減少 ${amt.toLocaleString()}，預算還回【${envName}】。分期消費的退款請到「帳務 → 帳戶與卡費」的分期項目處理。`
             : `退款存入【${account?.name ?? ''}】，預算還回【${envName}】。`}
         </p>
       )}
@@ -215,7 +228,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
 
       <ErrorText error={error} />
       <button className="primary block" disabled={busy || amt <= 0} onClick={save}>
-        儲存這筆{mode === 'expense' ? (isInstallment ? '分期' : '支出') : mode === 'income' ? '收入' : mode === 'refund' ? '退款' : '轉帳'}
+        ✓ 儲存這筆{mode === 'expense' ? (isInstallment ? '分期' : '支出') : mode === 'income' ? '收入' : mode === 'refund' ? '退款' : '轉帳'}（回到小屋）
       </button>
     </Sheet>
   );

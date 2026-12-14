@@ -1,30 +1,27 @@
 import { useEffect, useState } from 'react';
+import { diffDays } from '../core/dates';
 import { activeTransactions } from '../core/ledger';
-import type { Transaction } from '../core/types';
-import type { Tab } from './App';
-import { Card, Money, useBalances, useLedger, useProfile, useService } from './common';
+import { backfillItems } from '../core/week';
+import type { Navigate } from './App';
+import { Card, useBalances, useLedger, useProfile, useService } from './common';
 import { Avatar } from './Avatar';
 import { Wardrobe } from './Character';
 import { greeting } from '../game/profile';
 import { DEFAULT_APPEARANCE } from '../game/catalog';
-import { EditTransaction, KIND_LABEL } from './EditTransaction';
-import { WeekCard } from './Week';
+import { TxRow } from './TxRow';
+import { DailyBudgetCard, SettlePrompt } from './Week';
+import { PendingSurplus } from './Surplus';
 
-export function Home({
-  onNavigate,
-  onQuickAdd,
-  onToast,
-}: {
-  onNavigate: (t: Tab) => void;
-  onQuickAdd: () => void;
-  onToast: (msg: string) => void;
-}) {
+/** 首頁：小屋陪伴＋本週日常預算還可用＋最近兩筆。記帳優先，小屋是旁邊的陪伴獎勵。 */
+export function Home({ onNavigate, onQuickAdd, onToast }: { onNavigate: Navigate; onQuickAdd: () => void; onToast: (msg: string) => void }) {
   const data = useLedger();
   const bal = useBalances();
   const svc = useService();
   const today = svc.today();
+  const period = svc.currentPeriod();
   const hasAccounts = data.accounts.length > 0;
-  const negatives = data.envelopes.filter((e) => (bal.envelope.get(e.id) ?? 0) < 0);
+  const negatives = data.envelopes.filter((e) => !e.archivedAt && e.kind !== 'card_reserve' && (bal.envelope.get(e.id) ?? 0) < 0);
+  const backfill = backfillItems(data).length;
   const profile = useProfile();
   const [wardrobe, setWardrobe] = useState(false);
   const [happy, setHappy] = useState(false);
@@ -34,134 +31,80 @@ export function Home({
     return () => clearTimeout(t);
   }, [happy]);
 
+  const recent = activeTransactions(data.transactions)
+    .sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)))
+    .slice(0, 2);
+
   return (
     <>
       <header className="top-bar">
-        <span>{formatToday(today)}</span>
-        <span className="badge">本機帳本</span>
+        <span>
+          {formatToday(today)}・{period.transition ? '過渡週' : '本週'}第 {diffDays(period.start, today) + 1} 天
+        </span>
+        <span className="badge">🛡️ 本機儲存</span>
       </header>
 
-      <section className="summary">
-        <div>
-          <small>現金與銀行</small>
-          <Money value={bal.cashTotal} className="big" />
-        </div>
-        <button className="summary-cell" onClick={() => onNavigate('envelopes')}>
-          <small>未分配</small>
-          <Money value={bal.unassigned} className="big" />
-        </button>
-        <div>
-          <small>待繳卡費準備</small>
-          <Money value={bal.cardReserveTotal} />
-        </div>
-        <button className="summary-cell" onClick={() => onNavigate('accounts')}>
-          <small>信用卡欠款</small>
-          <Money value={bal.cardDebt} className="debt" />
-        </button>
-      </section>
-
-      {(bal.unassigned > 0 || negatives.length > 0) && (
-        <button className="pill-warning" onClick={() => onNavigate('envelopes')}>
-          {negatives.length > 0
-            ? `${negatives.map((e) => e.name).join('、')} 有缺口，點此調撥`
-            : `還有 $${bal.unassigned.toLocaleString()} 未分配，點此分配`}
-        </button>
-      )}
-
-      <div className="stage" aria-label="角色小屋（美術素材待交付）">
+      <div className="stage home-stage" aria-label="角色小屋">
         <div className="stage-placeholder">
-          <p className="greeting">{greeting(profile?.nickname ?? '')}</p>
+          <p className="greeting">{hasAccounts ? greeting(profile?.nickname ?? '') : '先建立第一個帳戶，我們就開始囉。'}</p>
           <button className="avatar-btn" aria-label="摸摸角色" onClick={() => setHappy(true)}>
-            <Avatar
-              appearance={profile?.appearance ?? DEFAULT_APPEARANCE}
-              expr={happy ? 'happy' : 'normal'}
-              className="stage-avatar"
-              title="我的角色"
-            />
-          </button>
-          <p>{hasAccounts ? '今天也一起顧好荷包吧！' : '先建立第一個帳戶，我們就開始囉。'}</p>
-        </div>
-        <div className="stage-actions">
-          <button className="stage-btn" onClick={() => setWardrobe(true)}>
-            <span aria-hidden>👕</span>
-            <small>衣櫃</small>
+            <Avatar appearance={profile?.appearance ?? DEFAULT_APPEARANCE} expr={happy ? 'happy' : 'normal'} className="stage-avatar" title="我的角色" />
           </button>
         </div>
+        <button className="capsule cap-wardrobe" onClick={() => setWardrobe(true)}>
+          <span aria-hidden>👕</span> 衣櫃
+        </button>
+        <button className="capsule cap-piggy" onClick={() => onNavigate('finance', 'savings')}>
+          <span aria-hidden>🐷</span> 撲滿
+        </button>
+        <button className="capsule cap-shop" onClick={() => onToast('布置與商城在 Week 03 開放，先把結餘存進目標累積資格吧！')}>
+          <span aria-hidden>🛋️</span> 布置・商城
+        </button>
       </div>
       {wardrobe && <Wardrobe onClose={() => setWardrobe(false)} onToast={onToast} />}
 
       {!hasAccounts ? (
         <Card title="開始使用">
-          <p>先到「帳戶卡費」新增現金、銀行或信用卡帳戶，並輸入目前餘額。</p>
-          <button className="primary" onClick={() => onNavigate('accounts')}>
+          <p>先到「帳務 → 帳戶與卡費」新增現金、銀行或信用卡帳戶，並輸入目前餘額。</p>
+          <button className="primary" onClick={() => onNavigate('finance', 'accounts')}>
             新增帳戶
           </button>
         </Card>
       ) : (
         <>
-          <WeekCard onNavigate={() => onNavigate('envelopes')} />
-          <RecentTransactions onQuickAdd={onQuickAdd} onToast={onToast} />
+          <SettlePrompt />
+          <PendingSurplus />
+          <DailyBudgetCard onOpenBudget={() => onNavigate('finance', 'budget')} />
+          {(negatives.length > 0 || backfill > 0) && (
+            <button className="pill-warning" onClick={() => onNavigate('finance', 'budget')}>
+              {negatives.length > 0 ? `${negatives.map((e) => e.name).join('、')} 有缺口，點此調撥` : `有 ${backfill} 筆補記差額待檢視`}
+            </button>
+          )}
+          <Card
+            title="最近紀錄（點一筆可修改）"
+            action={
+              <button className="link" onClick={() => onNavigate('history')}>
+                全部明細 ›
+              </button>
+            }
+          >
+            {recent.length === 0 ? (
+              <p className="muted">
+                還沒有紀錄。<button className="link" onClick={onQuickAdd}>記第一筆</button>
+              </p>
+            ) : (
+              <ul className="tx-list">
+                {recent.map((t) => (
+                  <TxRow key={t.id} tx={t} onToast={onToast} />
+                ))}
+              </ul>
+            )}
+          </Card>
         </>
       )}
     </>
   );
 }
-
-function RecentTransactions({ onQuickAdd, onToast }: { onQuickAdd: () => void; onToast: (msg: string) => void }) {
-  const data = useLedger();
-  const [editing, setEditing] = useState<Transaction | null>(null);
-  const names = new Map<string, string>([
-    ...data.accounts.map((a) => [a.id, a.name] as [string, string]),
-    ...data.envelopes.map((e) => [e.id, e.name] as [string, string]),
-  ]);
-  const txs = activeTransactions(data.transactions)
-    .sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)))
-    .slice(0, 30);
-
-  return (
-    <Card title="最近紀錄（點一下可修改）" action={<button className="link" onClick={onQuickAdd}>＋ 記一筆</button>}>
-      {txs.length === 0 && <p className="muted">還沒有紀錄。</p>}
-      <ul className="tx-list">
-        {txs.map((t) => {
-          const acc = t.postings.filter((p) => p.accountId);
-          const env = t.postings.filter((p) => p.envelopeId);
-          const main = acc[0] ?? env[0];
-          const detail = [...acc, ...env]
-            .map((p) => `${names.get((p.accountId ?? p.envelopeId)!) ?? '?'} ${p.amount > 0 ? '+' : ''}${p.amount}`)
-            .join('、');
-          return (
-            <li key={t.id}>
-              <button className="tx-row" onClick={() => setEditing(t)}>
-                <div>
-                  <strong>
-                    {KIND_LABEL[t.kind]}
-                    {t.memo && t.memo !== KIND_LABEL[t.kind] ? `・${t.memo}` : ''}
-                  </strong>
-                  <small className="muted">
-                    {t.date.slice(5)}｜{detail}
-                  </small>
-                </div>
-                <Money value={OUTFLOW.has(t.kind) ? -Math.abs(main.amount) : Math.abs(main.amount)} />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {editing && (
-        <EditTransaction
-          tx={editing}
-          onClose={() => setEditing(null)}
-          onDone={(msg) => {
-            setEditing(null);
-            onToast(msg);
-          }}
-        />
-      )}
-    </Card>
-  );
-}
-
-const OUTFLOW = new Set<Transaction['kind']>(['expense', 'installment_purchase', 'installment_bill']);
 
 function formatToday(date: string) {
   const w = '日一二三四五六'[new Date(`${date}T12:00:00Z`).getUTCDay()];

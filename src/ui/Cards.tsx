@@ -16,7 +16,7 @@ import {
   useService,
 } from './common';
 
-/** 帳戶頁的信用卡區塊：結帳週期、本期待繳、分期、繳費。 */
+/** 帳戶頁的信用卡區塊：本期待繳／未來待付分期／總未清償三區分離，另列未出帳刷卡。 */
 export function CardPanel({ card, onEdit }: { card: Account; onEdit: () => void }) {
   const data = useLedger();
   const svc = useService();
@@ -26,50 +26,60 @@ export function CardPanel({ card, onEdit }: { card: Account; onEdit: () => void 
   const payable = st.debt - st.futureInstallments;
 
   return (
-    <div className="card-block">
-      <div className="card-head">
-        <h3>💳 {card.name}</h3>
-        <button className="link" onClick={onEdit}>
-          修改
-        </button>
+    <div className="credit">
+      <div className="credit-head">
+        <span>💳 {card.name}</span>
+        <span className="small">
+          {card.card?.dueDay ? `${card.card.dueDay} 日繳款` : ''}
+          <button className="link light" onClick={onEdit}>
+            修改
+          </button>
+        </span>
       </div>
-      <p className="muted small">
-        {card.card?.statementDay ? (
-          <>
-            每月 {card.card.statementDay} 號結帳{card.card.dueDay ? `、${card.card.dueDay} 號繳款` : ''}・
-          </>
-        ) : (
-          '還沒設定結帳日・'
+      <div className="credit-body">
+        <p className="muted small">
+          {card.card?.statementDay ? (
+            <>每月 {card.card.statementDay} 號結帳{card.card.dueDay ? `、${card.card.dueDay} 號繳款` : ''}・</>
+          ) : (
+            '還沒設定結帳日・'
+          )}
+          <button className="link" onClick={() => setDaysOpen(true)}>
+            設定
+          </button>
+        </p>
+        <div className="debt-tiles">
+          <div className="tile due">
+            <small>1. 本期待繳{st.dueDate ? `（${shortDate(st.dueDate)} 前）` : ''}</small>
+            <Money value={st.billedDue} className="tile-num" />
+          </div>
+          <div className="tile future">
+            <small>2. 未來待付分期</small>
+            <Money value={st.futureInstallments} className="tile-num" />
+          </div>
+        </div>
+        {st.newCharges > 0 && (
+          <p className="unbilled small">
+            另有未出帳刷卡 <Money value={st.newCharges} />（下期帳單才出現）
+          </p>
         )}
-        <button className="link" onClick={() => setDaysOpen(true)}>
-          設定
-        </button>
-      </p>
-      <div className="debt-grid">
-        <span>本期待繳{st.dueDate ? `（${shortDate(st.dueDate)} 前）` : ''}</span>
-        <Money value={st.billedDue} className="debt" />
-        {st.lastStatement !== undefined && (
-          <>
-            <span>未出帳消費（下期帳單）</span>
-            <Money value={st.newCharges} />
-          </>
+        <div className="debt-total">
+          <span>3. 總未清償卡債（1＋{st.newCharges > 0 ? '未出帳＋' : ''}2）</span>
+          <Money value={st.debt} />
+        </div>
+        <p className="muted small">
+          待繳卡費準備 <Money value={st.reserve} />（刷卡時自動從用途移入）
+        </p>
+        {st.shortfall > 0 && <p className="error small">本期待繳比準備多 ${st.shortfall.toLocaleString()}，繳費時要選擇從哪裡補。</p>}
+        {plans.length > 0 && (
+          <ul className="list">
+            {plans.map((p) => (
+              <PlanRow key={p.id} plan={p} />
+            ))}
+          </ul>
         )}
-        <span>未來分期</span>
-        <Money value={st.futureInstallments} />
-        <span>總未清償</span>
-        <Money value={st.debt} />
-        <span>待繳卡費準備</span>
-        <Money value={st.reserve} />
+        {payable > 0 && <PayCard cardId={card.id} payable={payable} suggested={st.billedDue || payable} reserve={st.reserve} />}
+        <p className="hint center">繳卡費只清償卡債，不會重複扣除各分帳預算。</p>
       </div>
-      {st.shortfall > 0 && <p className="error small">本期待繳比準備多 ${st.shortfall.toLocaleString()}，繳費時要選擇從哪裡補。</p>}
-      {plans.length > 0 && (
-        <ul className="list">
-          {plans.map((p) => (
-            <PlanRow key={p.id} plan={p} />
-          ))}
-        </ul>
-      )}
-      {payable > 0 && <PayCard cardId={card.id} payable={payable} suggested={st.billedDue || payable} reserve={st.reserve} />}
       {daysOpen && <CardDays card={card} onClose={() => setDaysOpen(false)} />}
     </div>
   );
@@ -124,11 +134,12 @@ function PlanRow({ plan }: { plan: InstallmentPlan }) {
     <li className="plan-row">
       <button className="tx-row" onClick={() => setOpen(open ? null : 'menu')}>
         <span>
-          {plan.memo ?? '分期'}・{env}
+          分期項目：{plan.memo ?? '分期'}（已入帳 {billedCount}/{plan.count} 期）・{env}
           <small className="muted">
-            {' '}
-            已入帳 {billedCount}/{plan.count} 期（<Money value={billedOf(plan)} />）
-            {next ? `・下期 ${shortDate(next.billDate)} $${next.amount.toLocaleString()}` : ''}
+            <br />
+            每期約 ${Math.round(plan.total / plan.count).toLocaleString()}（已入帳 <Money value={billedOf(plan)} />・待付{' '}
+            {plan.schedule.filter((x) => !x.billedTxId && x.amount > 0).length} 期，逐期入帳）
+            {next ? `・下期 ${shortDate(next.billDate)} ${next.amount.toLocaleString()}` : ''}
           </small>
         </span>
         <Money value={left} />
@@ -205,8 +216,8 @@ function PayCard({ cardId, payable, suggested, reserve }: { cardId: string; paya
 
   if (!open) {
     return (
-      <button className="primary block" onClick={() => setOpen(true)}>
-        繳交卡費（清償欠款）
+      <button className="primary block card-pay" onClick={() => setOpen(true)}>
+        ✓ 從{cashLike.find((a) => a.id === from)?.name ?? '銀行帳戶'}繳交本期卡費 ${suggested.toLocaleString()}
       </button>
     );
   }

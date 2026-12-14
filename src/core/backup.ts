@@ -85,6 +85,9 @@ export interface LedgerSummary {
   accounts: number;
   envelopes: number;
   transactions: number;
+  /** 儲蓄目標與撲滿分帳數 */
+  savings: number;
+  settlements: number;
   cashTotal: number;
   unassigned: number;
   cardDebt: number;
@@ -102,6 +105,8 @@ export function summarize(data: LedgerData): LedgerSummary {
     accounts: data.accounts.length,
     envelopes: data.envelopes.length,
     transactions: txs.length,
+    savings: data.envelopes.filter((e) => e.kind === 'piggy' || e.kind === 'goal').length,
+    settlements: (data.settlements ?? []).length,
     cashTotal: bal.cashTotal,
     unassigned: bal.unassigned,
     cardDebt: bal.cardDebt,

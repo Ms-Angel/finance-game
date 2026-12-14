@@ -30,7 +30,6 @@ export function Accounts() {
 
   return (
     <>
-      <h1 className="page-title">帳戶與卡費</h1>
       {notice && <p className="ok">{notice}</p>}
       {editingId && (
         <EditAccount
@@ -42,6 +41,14 @@ export function Accounts() {
           }}
         />
       )}
+
+      <section className="card total-card">
+        <span className="grow">
+          <strong>實體帳戶總餘額</strong>
+          <small className="muted">{cashLike.map((a) => `${a.name} ${(bal.account.get(a.id) ?? 0).toLocaleString()}`).join("・") || "尚未新增帳戶"}</small>
+        </span>
+        <Money value={bal.cashTotal} className="hero-num green" />
+      </section>
 
       <Card title="現金與銀行" action={<AddAccount />}>
         {cashLike.length === 0 && <p className="muted">尚未新增。</p>}

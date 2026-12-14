@@ -336,6 +336,8 @@ export function cardStatus(data: LedgerData, cardId: string, today: string): Car
     }
     newCharges = Math.max(0, newCharges);
   }
+  // 三區加總必須等於總未清償：先付掉的部分從未出帳扣，每筆只算一次。
+  newCharges = Math.min(newCharges, Math.max(0, debt - futureInstallments));
   const billedDue = Math.max(0, debt - futureInstallments - newCharges);
   return {
     debt,

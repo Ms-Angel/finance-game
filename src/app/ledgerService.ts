@@ -12,13 +12,20 @@ import { evenStages, makeGoal, reconcileGoalRewards } from '../core/goals';
 import {
   makeBudgetRule,
   makeSettlement,
-  makeSettlementTransfer,
   periodFor,
   planWeekStartChange,
   resolveBackfill,
   type Period,
 } from '../core/week';
 import { isEditableTx, SYSTEM_TX_MESSAGE } from '../core/edit';
+import {
+  activatePricing,
+  checkDepositDeletable,
+  isSurplusDeposit,
+  makeSurplusDeposit,
+  reviseSurplusDeposit,
+  type SourceMode,
+} from '../core/surplus';
 import {
   makeAllocation,
   makeExpense,
@@ -77,6 +84,8 @@ export class LedgerService {
   private data!: LedgerData;
   private profile: GameProfile | null = null;
   private listeners = new Set<Listener>();
+  /** 寫入排隊：會互相影響可用額度的動作一筆一筆執行，每筆都用最新資料重新檢查。 */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private repo: LedgerRepository,
@@ -119,6 +128,17 @@ export class LedgerService {
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** 新的操作編號（結算畫面打開時取得，重按或重試用同一個編號）。 */
+  newOperationId() {
+    return newId();
   }
 
   private nowIso() {
@@ -341,6 +361,7 @@ export class LedgerService {
     const tx = this.data.transactions.find((t) => t.id === id);
     if (!tx) throw new FinanceError('找不到這筆交易');
     if (fields.kind !== tx.kind) throw new FinanceError('不能變更交易類型，請刪除後重記');
+    if (isSurplusDeposit(tx)) throw new FinanceError('結餘存入請在儲蓄撲滿的存入紀錄修改');
     if (!isEditableTx(tx)) throw new FinanceError(SYSTEM_TX_MESSAGE);
     const next = rebuildTransaction(this.data, tx, { ...fields, memo: fields.memo?.trim() || undefined }, this.nowIso());
     await this.apply({ transactions: [next] }, { correction: true });
@@ -348,9 +369,15 @@ export class LedgerService {
   }
 
   /** 刪除交易（軟刪除，保留紀錄）。 */
-  async deleteTransaction(id: string) {
+  deleteTransaction(id: string) {
+    return this.serial(() => this.deleteNow(id));
+  }
+
+  private async deleteNow(id: string) {
     const tx = this.data.transactions.find((t) => t.id === id);
-    if (!tx || tx.deletedAt) throw new FinanceError('找不到這筆交易');
+    if (!tx) throw new FinanceError('找不到這筆交易');
+    if (tx.deletedAt) return; // 同一刪除重試：已經刪過，不再動作
+    if (isSurplusDeposit(tx)) checkDepositDeletable(this.data, tx);
     const now = this.nowIso();
     const del = (t: Transaction) => ({ ...t, deletedAt: now, updatedAt: now });
     if (tx.kind === 'installment_purchase') {
@@ -385,17 +412,46 @@ export class LedgerService {
     return rule;
   }
 
-  async settle(period: Period) {
-    const s = makeSettlement(this.data, period, this.today(), { id: newId(), now: this.nowIso() });
-    await this.apply({ settlements: [s] });
-    return s;
+  settle(period: Period) {
+    return this.serial(async () => {
+      const s = makeSettlement(this.data, period, this.today(), { id: newId(), now: this.nowIso() });
+      await this.apply({ settlements: [s] });
+      return s;
+    });
   }
 
-  /** F03：結算週的結餘轉入撲滿或儲蓄目標。 */
-  async transferSurplus(p: { settlementId: string; envelopeId: string; toEnvelopeId: string; amount: number }) {
-    const tx = makeSettlementTransfer(this.data, this.base(undefined, '週結餘轉存'), p);
-    await this.apply({ transactions: [tx] });
-    return tx;
+  /**
+   * F03／F07a：把結算週的結餘存到目標或撲滿。
+   * opId 是這次操作的唯一編號：重按、重試、重開後重送同一編號，只會記一次並回傳同一筆。
+   * 不同操作排隊執行，每筆都用最新資料重新檢查可存額。
+   */
+  depositSurplus(p: { opId: string; settlementId: string; toEnvelopeId: string; amount: number; from?: SourceMode }) {
+    return this.serial(async () => {
+      const done = this.data.transactions.find((t) => t.id === p.opId);
+      if (done) return done;
+      const tx = makeSurplusDeposit(this.data, { id: p.opId, date: this.today(), memo: '週結餘存入', now: this.nowIso() }, p);
+      await this.apply({ transactions: [tx] });
+      return tx;
+    });
+  }
+
+  /** F07d／F07e：更正一筆結餘存入的金額或目標。 */
+  editSurplusDeposit(id: string, p: { amount: number; toEnvelopeId: string }) {
+    return this.serial(async () => {
+      const tx = this.data.transactions.find((t) => t.id === id);
+      if (!tx || !isSurplusDeposit(tx)) throw new FinanceError('找不到這筆結餘存入');
+      const next = reviseSurplusDeposit(this.data, tx, p, this.nowIso());
+      await this.apply({ transactions: [next] }, { correction: true });
+      return next;
+    });
+  }
+
+  /** 啟用點價版本（Week 03 定價時使用；重複啟用同一版本不會有變動）。 */
+  async activatePricing(version: string) {
+    const { meta, settlements } = activatePricing(this.data, version, this.nowIso());
+    if (!meta && !settlements.length) return;
+    if (meta) this.data = { ...this.data, meta };
+    await this.apply({ settlements });
   }
 
   /** D5：補記差額標記為已檢視（已結算週的結果不變）。 */
