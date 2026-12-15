@@ -85,7 +85,7 @@ export interface TxBase {
   now: string;
 }
 
-function findAccount(data: LedgerData, id: string): Account {
+export function findAccount(data: LedgerData, id: string): Account {
   const a = data.accounts.find((x) => x.id === id);
   if (!a) throw new FinanceError('找不到帳戶');
   if (a.archivedAt) throw new FinanceError(`帳戶「${a.name}」已封存`);

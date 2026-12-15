@@ -33,7 +33,9 @@ import {
   makeOpeningBalance,
   makeTransfer,
   type TxBase, makeHoldAssignment } from '../core/ledger';
-import { assignHolds, migrateHolds } from '../core/holds';
+import { assignHolds, migrateHolds, withTransactions } from '../core/holds';
+import { isCashLike } from '../core/ledger';
+import { cardReserve, makeReserveTopUp } from '../core/cardHolds';
 import { assertInt, FinanceError, taipeiDate } from '../core/money';
 import { isDailyDeposit, isPlanTx, makeAdjust, makeArrange, reserveStatus, type AdjustSource, type ArrangeInput } from '../core/plan';
 import { findOpeningBalance, readTxFields, rebuildTransaction, type TxFields } from '../core/edit';
@@ -355,10 +357,32 @@ export class LedgerService {
     coverFrom?: string;
     date?: string;
     memo?: string;
+    /** 卡費預留還差時，從付款帳戶的待安排（envelopeId 省略）或付款帳戶裡的某個用途補 */
+    topUp?: { envelopeId?: string };
   }) {
-    const tx = makeCardPaymentCovered(this.data, this.base(p.date, p.memo), p);
-    await this.apply({ transactions: [tx] });
-    return tx;
+    const txs = this.cardPaymentTxs(p);
+    await this.apply({ transactions: txs });
+    return txs[txs.length - 1];
+  }
+
+  /** 繳卡費要寫入的交易（需要時先補卡費預留，再繳款）；預覽也用這個。 */
+  cardPaymentTxs(
+    p: { fromAccountId: string; cardAccountId: string; amount: number; coverFrom?: string; date?: string; memo?: string; topUp?: { envelopeId?: string } },
+    data: LedgerData = this.data,
+  ): Transaction[] {
+    const txs: Transaction[] = [];
+    let d = data;
+    if (p.topUp) {
+      const cr = cardReserve(d, p.cardAccountId);
+      const need = Math.min(cr.short, Math.max(0, p.amount - cr.heldTotal));
+      if (need > 0) {
+        const t = makeReserveTopUp(d, this.base(p.date), { cardAccountId: p.cardAccountId, accountId: p.fromAccountId, envelopeId: p.topUp.envelopeId, amount: need });
+        txs.push(t);
+        d = withTransactions(d, [t]);
+      }
+    }
+    txs.push(makeCardPaymentCovered(d, this.base(p.date, p.memo), p));
+    return txs;
   }
 
   // ── 編輯 ──
@@ -551,7 +575,28 @@ export class LedgerService {
     const a = this.data.accounts.find((x) => x.id === accountId);
     if (!a || a.kind !== 'credit_card') throw new FinanceError('請選擇信用卡');
     validateCardDays(statementDay, dueDay);
-    await this.apply({ accounts: [{ ...a, card: { statementDay, dueDay } }] });
+    await this.apply({ accounts: [{ ...a, card: { ...a.card, statementDay, dueDay } }] });
+  }
+
+  /** 每張卡的預計繳款帳戶（不指定＝undefined）。 */
+  async setCardPayFrom(cardId: string, accountId?: string) {
+    const a = this.data.accounts.find((x) => x.id === cardId);
+    if (!a || a.kind !== 'credit_card') throw new FinanceError('請選擇信用卡');
+    if (accountId) {
+      const from = this.data.accounts.find((x) => x.id === accountId && !x.archivedAt);
+      if (!from || !isCashLike(from)) throw new FinanceError('請選擇現金或銀行帳戶');
+    }
+    const card = { ...a.card };
+    if (accountId) card.payFromAccountId = accountId;
+    else delete card.payFromAccountId;
+    await this.apply({ accounts: [{ ...a, card }] });
+  }
+
+  /** 補卡費預留：從某帳戶的待安排或用途撥進卡費預留，銀行餘額不變。 */
+  async topUpCardReserve(p: { cardAccountId: string; accountId: string; envelopeId?: string; amount: number; date?: string }) {
+    const tx = makeReserveTopUp(this.data, this.base(p.date), p);
+    await this.apply({ transactions: [tx] });
+    return tx;
   }
 
   async installmentPurchase(p: {

@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { TransferSource, transferEnvelope, useHolds } from './AccountHolds';
+import { cardReserve } from '../core/cardHolds';
+import { withTransactions } from '../core/holds';
+import { makeExpense } from '../core/ledger';
+import type { LedgerData } from '../core/types';
+import { cardFeeLabel, HoldsChange, TransferSource, transferEnvelope, useHolds } from './AccountHolds';
 import {
   ACCOUNT_ICON,
   AmountInput,
@@ -21,6 +25,29 @@ const LAST_ACCOUNT_KEY = 'fg.lastExpenseAccount';
 const DEV = new URLSearchParams(location.search).has('dev');
 
 /** 快速記帳抽屜：支出（含信用卡分期）／收入／轉帳／退款。 */
+function CardSwipePreview({ cardId, envelopeId, amount, date }: { cardId: string; envelopeId?: string; amount: number; date: string }) {
+  const data = useLedger();
+  if (amount <= 0) return null;
+  let after: LedgerData;
+  try {
+    const tx = makeExpense(data, { id: 'preview', date, now: new Date().toISOString() }, { accountId: cardId, envelopeId, amount });
+    after = withTransactions(data, [tx]);
+  } catch {
+    return null;
+  }
+  const cr = cardReserve(after, cardId);
+  return (
+    <div className="source-line small" role="status">
+      <strong>刷卡後</strong>
+      <HoldsChange before={data} after={after} />
+      <span>
+        已留 ${cr.heldTotal.toLocaleString()}
+        {cr.short > 0 ? `、還差 $${cr.short.toLocaleString()}（存檔後可在「帳務 → 帳戶與卡費」選從哪裡補）` : '，卡費都備妥了'}
+      </span>
+    </div>
+  );
+}
+
 export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: string) => void }) {
   const data = useLedger();
   const bal = useBalances();
@@ -204,9 +231,12 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
               {!account.card?.statementDay && ' 請先到「帳務 → 帳戶與卡費」設定這張卡的結帳日。'}
             </p>
           ) : (
-            <p className="hint">
-              刷卡當下會占用【{envName}】預算 ${amt.toLocaleString()}，並移入【{account.name}】待繳卡費準備。之後繳卡費不會再扣一次預算。
-            </p>
+            <>
+              <p className="hint">
+                刷卡當下記一筆【{envName}】支出 ${amt.toLocaleString()}；銀行餘額不變，用途的錢轉成「{cardFeeLabel(account.name)}」。之後繳卡費不會再記一次支出。
+              </p>
+              <CardSwipePreview cardId={account.id} envelopeId={envelopeId} amount={amt} date={date} />
+            </>
           )}
         </>
       )}

@@ -73,6 +73,11 @@ export function assignHolds(data: LedgerData, tx: Transaction): Transaction {
   const cashAccounts = data.accounts.filter(isCashLike);
   const fallback = cashAccounts.length === 1 ? cashAccounts[0].id : undefined;
   const view = computeHolds(data);
+  // 刷卡（含分期入帳、刷卡退款）：卡費預留優先留在預計繳款帳戶；用途的錢不夠時，不足的部分不歸任何帳戶，顯示為「還差」
+  const card = tx.postings.map((p) => acc(p.accountId)).find((a) => a?.kind === 'credit_card');
+  const planned = acc(card?.card?.payFromAccountId);
+  const prefer = cashAcc ?? (planned && !planned.archivedAt && isCashLike(planned) ? planned.id : undefined);
+  const shortMode = !!card && !cashAcc;
   const out: Posting[] = tx.postings.filter((p) => !(p.envelopeId && !p.holdAccountId));
 
   if (cashAcc && tx.kind !== 'card_payment') {
@@ -100,7 +105,7 @@ export function assignHolds(data: LedgerData, tx: Transaction): Transaction {
       view.unheld.set(envelopeId, loose - take);
       left -= take;
     }
-    if (left) pieces.push([prefer ?? sortByPrefer(held)[0]?.[0] ?? fallback, left]);
+    if (left) pieces.push([shortMode ? undefined : (prefer ?? sortByPrefer(held)[0]?.[0] ?? fallback), left]);
     return pieces;
   };
   // 從各帳戶的待安排撥出
@@ -114,13 +119,13 @@ export function assignHolds(data: LedgerData, tx: Transaction): Transaction {
       view.free.set(a, n - take);
       left -= take;
     }
-    if (left) pieces.push([prefer ?? fallback ?? cashAccounts[0]?.id, left]);
+    if (left) pieces.push([shortMode ? undefined : (prefer ?? fallback ?? cashAccounts[0]?.id), left]);
     return pieces;
   };
 
   const pool: Piece[] = [];
   for (const p of lacking.filter((x) => x.amount < 0)) {
-    for (const [a, n] of drawEnvelope(p.envelopeId!, -p.amount, cashAcc)) {
+    for (const [a, n] of drawEnvelope(p.envelopeId!, -p.amount, prefer)) {
       out.push(hold(p.envelopeId!, -n, a));
       pool.push([a, n]);
     }
@@ -135,7 +140,7 @@ export function assignHolds(data: LedgerData, tx: Transaction): Transaction {
       if (take === n) pool.shift();
       else pool[0] = [a, n - take];
     }
-    if (left) for (const [a, n] of drawFree(left, cashAcc)) out.push(hold(p.envelopeId!, n, a));
+    if (left) for (const [a, n] of drawFree(left, prefer)) out.push(hold(p.envelopeId!, n, a));
   }
   return { ...tx, postings: merge(out) };
 }
@@ -176,4 +181,41 @@ export function migrateHolds(data: LedgerData): Transaction[] {
   return data.transactions
     .filter((t) => t.postings.some((p) => p.envelopeId && !p.holdAccountId))
     .map((t) => ({ ...t, postings: t.postings.map((p) => (p.envelopeId && !p.holdAccountId ? { ...p, holdAccountId: id } : p)) }));
+}
+
+/** 依序補上持有帳戶後，把交易加入資料（預覽與寫入用同一套規則）。 */
+export function withTransactions(data: LedgerData, txs: Transaction[]): LedgerData {
+  let d = data;
+  for (const tx of txs) {
+    const rest = d.transactions.filter((t) => t.id !== tx.id);
+    const t = assignHolds({ ...d, transactions: rest }, tx);
+    d = { ...d, transactions: [...rest, t] };
+  }
+  return d;
+}
+
+export interface AccountChange {
+  accountId: string;
+  balance: [number, number];
+  free: [number, number];
+  items: { envelopeId: string; before: number; after: number }[];
+}
+
+/** 比較兩份資料各帳戶的餘額、用途與待安排，只列出有變動的帳戶。 */
+export function holdsDiff(before: LedgerData, after: LedgerData): AccountChange[] {
+  const vb = computeHolds(before);
+  const va = computeHolds(after);
+  const bb = computeBalances(before);
+  const ba = computeBalances(after);
+  const out: AccountChange[] = [];
+  for (const a of after.accounts.filter(isCashLike)) {
+    const envs = new Set([...(vb.byAccount.get(a.id)?.keys() ?? []), ...(va.byAccount.get(a.id)?.keys() ?? [])]);
+    const items = [...envs]
+      .map((e) => ({ envelopeId: e, before: heldIn(vb, a.id, e), after: heldIn(va, a.id, e) }))
+      .filter((x) => x.before !== x.after);
+    const balance: [number, number] = [bb.account.get(a.id) ?? 0, ba.account.get(a.id) ?? 0];
+    const free: [number, number] = [vb.free.get(a.id) ?? 0, va.free.get(a.id) ?? 0];
+    if (items.length || balance[0] !== balance[1] || free[0] !== free[1]) out.push({ accountId: a.id, balance, free, items });
+  }
+  return out;
 }

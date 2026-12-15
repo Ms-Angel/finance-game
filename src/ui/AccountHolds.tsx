@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { computeHolds, heldIn, type HoldView } from '../core/holds';
+import { computeHolds, heldIn, holdsDiff, type HoldView } from '../core/holds';
 import { isCashLike } from '../core/ledger';
 import type { Envelope, LedgerData } from '../core/types';
 import { ACCOUNT_ICON, AmountInput, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
@@ -10,11 +10,16 @@ export function useHolds(): HoldView {
   return useMemo(() => computeHolds(data), [data]);
 }
 
+/** 「已留作玉山卡費」：卡名已經以「卡」結尾就不重複。 */
+export function cardFeeLabel(cardName: string) {
+  return `已留作${cardName.endsWith('卡') ? cardName : cardName + '卡'}費`;
+}
+
 /** 用途名稱；待繳卡費準備顯示成「已留作某卡費」。 */
 export function holdName(data: LedgerData, e: Envelope): string {
   if (e.kind !== 'card_reserve') return e.name;
   const card = data.accounts.find((a) => a.id === e.cardAccountId);
-  return `已留作${card?.name ?? '信用卡'}卡費`;
+  return cardFeeLabel(card?.name ?? '信用卡');
 }
 
 const fmt = (n: number) => n.toLocaleString();
@@ -158,7 +163,8 @@ export function ArrangeInAccount({ accountId, onDone }: { accountId: string; onD
 export function UnheldCard() {
   const data = useLedger();
   const view = useHolds();
-  const rows = data.envelopes.filter((e) => (view.unheld.get(e.id) ?? 0) !== 0);
+  // 卡費預留未歸屬的部分在信用卡區塊顯示為「還差」；刷卡超出用途的部分與它成對，補足時一起抵銷
+  const rows = data.envelopes.filter((e) => e.kind !== 'card_reserve' && (view.unheld.get(e.id) ?? 0) > 0);
   const [open, setOpen] = useState<string | null>(null);
   if (!rows.length) return null;
   return (
@@ -300,4 +306,35 @@ export function transferEnvelope(view: HoldView, fromAccountId: string | undefin
   if (!fromAccountId) return {};
   const short = Math.max(0, amount - Math.max(0, view.free.get(fromAccountId) ?? 0));
   return short > 0 && envelopeId ? { fromEnvelopeId: envelopeId, envelopeAmount: short } : {};
+}
+
+/** 交易寫入前後，各帳戶的銀行餘額、用途與待安排怎麼變（只列有變動的帳戶）。 */
+export function HoldsChange({ before, after }: { before: LedgerData; after: LedgerData }) {
+  const changes = holdsDiff(before, after);
+  if (!changes.length) return null;
+  const name = (id: string) => after.accounts.find((a) => a.id === id)?.name ?? '';
+  const env = (id: string) => {
+    const e = after.envelopes.find((x) => x.id === id);
+    return e ? holdName(after, e) : '';
+  };
+  return (
+    <ul className="impact-list holds-change">
+      {changes.map((c) => (
+        <li key={c.accountId}>
+          <b className="acc-name">{name(c.accountId)}</b>：銀行餘額{' '}
+          {c.balance[0] === c.balance[1] ? `${fmt(c.balance[0])} 不變` : `${fmt(c.balance[0])} → ${fmt(c.balance[1])}`}
+          {c.items.map((x) => (
+            <span key={x.envelopeId}>
+              ・{env(x.envelopeId)} {fmt(x.before)} → {fmt(x.after)}
+            </span>
+          ))}
+          {c.free[0] !== c.free[1] && (
+            <span>
+              ・待安排 {fmt(c.free[0])} → {fmt(c.free[1])}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 }

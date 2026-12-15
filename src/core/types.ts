@@ -15,7 +15,12 @@ export interface Account {
   createdAt: string;
   archivedAt?: string;
   /** 信用卡專用：結帳日、繳款日（每月幾號）。Week 02 才使用。 */
-  card?: { statementDay?: number; dueDay?: number };
+  card?: {
+    statementDay?: number;
+    dueDay?: number;
+    /** 預計繳款帳戶：刷卡時卡費預留優先留在這個帳戶；實際繳款時仍可改選 */
+    payFromAccountId?: string;
+  };
 }
 
 export type EnvelopeKind = 'spending' | 'card_reserve' | 'goal' | 'piggy';
