@@ -6,6 +6,7 @@ import type { Navigate } from './App';
 import { Card, useBalances, useLedger, useProfile, useService } from './common';
 import { Avatar } from './Avatar';
 import { Room } from './Room';
+import { LineIcon } from './icons';
 import { Wardrobe } from './Character';
 import { greeting } from '../game/profile';
 import { DEFAULT_APPEARANCE } from '../game/catalog';
@@ -55,13 +56,22 @@ export function Home({ onNavigate, onQuickAdd, onToast }: { onNavigate: Navigate
         </Room>
         <p className="greeting room-greeting">{hasAccounts ? greeting(profile?.nickname ?? '') : '先建立第一個帳戶，我們就開始囉。'}</p>
         <button className="capsule cap-wardrobe" onClick={() => setWardrobe(true)}>
-          <span aria-hidden>👕</span> 衣櫃
+          <span className="cap-icon">
+            <LineIcon name="hanger" size={18} />
+          </span>
+          衣櫃
         </button>
         <button className="capsule cap-piggy" onClick={() => onNavigate('finance', 'savings')}>
-          <span aria-hidden>🐷</span> 撲滿
+          <span className="cap-icon">
+            <LineIcon name="piggy" size={18} />
+          </span>
+          撲滿
         </button>
         <button className="capsule cap-shop" onClick={() => onToast('布置與商城在 Week 03 開放，先把結餘存進目標累積資格吧！')}>
-          <span aria-hidden>🛋️</span> 布置・商城
+          <span className="cap-icon mint">
+            <LineIcon name="sofa" size={16} />
+          </span>
+          布置・商城
         </button>
       </div>
       {wardrobe && <Wardrobe onClose={() => setWardrobe(false)} onToast={onToast} />}

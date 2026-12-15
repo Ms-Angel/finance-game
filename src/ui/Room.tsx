@@ -40,6 +40,9 @@ export const CHARACTER_BOX = (() => {
   };
 })();
 
+/** 腳下柔和陰影，讓雙腳在淺色地毯上看得清楚。 */
+const SHADOW_BOX = { left: `${CHAR.anchor[0] - 9}%`, top: `${CHAR.anchor[1] - 1.6}%`, width: '18%', height: '3.4%' };
+
 /** 1:1 小屋：底圖 → 家具 → 角色 → 前景遮擋。children 放角色。 */
 export function Room({ children, onWardrobe, onPiggy }: { children: ReactNode; onWardrobe?: () => void; onPiggy?: () => void }) {
   return (
@@ -48,6 +51,7 @@ export function Room({ children, onWardrobe, onPiggy }: { children: ReactNode; o
       {BACK.map((l) => (
         <Piece key={l.id} layer={l} />
       ))}
+      <div className="room-shadow" style={SHADOW_BOX} />
       <div className="room-character" style={CHARACTER_BOX}>
         {children}
       </div>

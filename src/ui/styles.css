@@ -1330,20 +1330,16 @@ button.primary.card-pay {
   color: var(--color-primary);
 }
 
-/* 小屋 A 正式圖層（1:1 畫布，首頁以 4:3 視窗裁掉天花板上緣與最下方地板） */
+/* 小屋 A 正式圖層：1:1 舞台完整顯示（對照 demo_07），入口膠囊位置以小屋百分比定位 */
 .stage.home-stage {
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 1 / 1;
   overflow: hidden;
   display: block;
   background: #e9c79a;
 }
 .room {
   position: absolute;
-  left: 0;
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  top: 0;
-  transform: translateY(-17%);
+  inset: 0;
 }
 .room-layer {
   position: absolute;
@@ -1356,6 +1352,12 @@ button.primary.card-pay {
   width: 100%;
   height: 100%;
 }
+.room-shadow {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(80 50 30 / 0.38), rgb(80 50 30 / 0));
+  pointer-events: none;
+}
 .room-character {
   position: absolute;
 }
@@ -1364,6 +1366,9 @@ button.primary.card-pay {
   display: block;
   width: 100%;
   height: 100%;
+}
+.room-character .room-avatar {
+  filter: drop-shadow(0 0 0.6px rgb(60 35 20 / 0.9));
 }
 .room-hit {
   position: absolute;
@@ -1374,38 +1379,50 @@ button.primary.card-pay {
 }
 .room-greeting {
   position: absolute;
-  top: 9%;
+  top: 26%;
   left: 50%;
   transform: translateX(-50%);
   margin: 0;
   white-space: nowrap;
   background: rgb(255 255 255 / 0.94);
   border-radius: 99px;
-  padding: 6px 14px;
-  font-size: 0.9rem;
+  padding: 4px 12px;
+  font-size: 0.82rem;
   font-weight: 600;
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.08);
   z-index: 2;
 }
 .home-stage .capsule {
   z-index: 3;
-  min-height: 40px;
-  padding: 0 12px;
-  gap: 4px;
+  min-height: 36px;
+  padding: 0 12px 0 6px;
+  gap: 6px;
   font-size: 0.85rem;
+  border: none;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.12);
 }
-.home-stage .capsule span {
-  font-size: 1.05rem;
+.home-stage .cap-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fbe4dd;
+  color: var(--color-primary);
+}
+.home-stage .cap-icon.mint {
+  background: #dcefe6;
+  color: #3f7a60;
 }
 .home-stage .cap-wardrobe {
-  top: 44%;
-  left: 24%;
+  top: 39%;
+  left: 22%;
 }
 .home-stage .cap-piggy {
-  top: 40%;
-  right: 17%;
+  top: 44.5%;
+  left: 71%;
 }
 .home-stage .cap-shop {
-  bottom: 4%;
-  right: 4%;
+  bottom: 3%;
+  right: 3%;
 }
