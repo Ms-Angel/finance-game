@@ -1329,3 +1329,83 @@ button.primary.card-pay {
 .settle-done button.link {
   color: var(--color-primary);
 }
+
+/* 小屋 A 正式圖層（1:1 畫布，首頁以 4:3 視窗裁掉天花板上緣與最下方地板） */
+.stage.home-stage {
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  display: block;
+  background: #e9c79a;
+}
+.room {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  top: 0;
+  transform: translateY(-17%);
+}
+.room-layer {
+  position: absolute;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+.room-full {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.room-character {
+  position: absolute;
+}
+.room-character .avatar-btn,
+.room-character .room-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.room-hit {
+  position: absolute;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+.room-greeting {
+  position: absolute;
+  top: 9%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  white-space: nowrap;
+  background: rgb(255 255 255 / 0.94);
+  border-radius: 99px;
+  padding: 6px 14px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.08);
+  z-index: 2;
+}
+.home-stage .capsule {
+  z-index: 3;
+  min-height: 40px;
+  padding: 0 12px;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+.home-stage .capsule span {
+  font-size: 1.05rem;
+}
+.home-stage .cap-wardrobe {
+  top: 44%;
+  left: 24%;
+}
+.home-stage .cap-piggy {
+  top: 40%;
+  right: 17%;
+}
+.home-stage .cap-shop {
+  bottom: 4%;
+  right: 4%;
+}

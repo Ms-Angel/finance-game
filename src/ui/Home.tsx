@@ -5,6 +5,7 @@ import { backfillItems } from '../core/week';
 import type { Navigate } from './App';
 import { Card, useBalances, useLedger, useProfile, useService } from './common';
 import { Avatar } from './Avatar';
+import { Room } from './Room';
 import { Wardrobe } from './Character';
 import { greeting } from '../game/profile';
 import { DEFAULT_APPEARANCE } from '../game/catalog';
@@ -31,7 +32,9 @@ export function Home({ onNavigate, onQuickAdd, onToast }: { onNavigate: Navigate
     return () => clearTimeout(t);
   }, [happy]);
 
+  // 和明細一樣，期初餘額與分帳之間的分配不是收支，不列在最近紀錄
   const recent = activeTransactions(data.transactions)
+    .filter((t) => !((t.kind === 'allocate' && !t.ref) || t.kind === 'opening_balance'))
     .sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)))
     .slice(0, 2);
 
@@ -45,12 +48,12 @@ export function Home({ onNavigate, onQuickAdd, onToast }: { onNavigate: Navigate
       </header>
 
       <div className="stage home-stage" aria-label="角色小屋">
-        <div className="stage-placeholder">
-          <p className="greeting">{hasAccounts ? greeting(profile?.nickname ?? '') : '先建立第一個帳戶，我們就開始囉。'}</p>
+        <Room onWardrobe={() => setWardrobe(true)} onPiggy={() => onNavigate('finance', 'savings')}>
           <button className="avatar-btn" aria-label="摸摸角色" onClick={() => setHappy(true)}>
-            <Avatar appearance={profile?.appearance ?? DEFAULT_APPEARANCE} expr={happy ? 'happy' : 'normal'} className="stage-avatar" title="我的角色" />
+            <Avatar appearance={profile?.appearance ?? DEFAULT_APPEARANCE} expr={happy ? 'happy' : 'normal'} className="room-avatar" title="我的角色" />
           </button>
-        </div>
+        </Room>
+        <p className="greeting room-greeting">{hasAccounts ? greeting(profile?.nickname ?? '') : '先建立第一個帳戶，我們就開始囉。'}</p>
         <button className="capsule cap-wardrobe" onClick={() => setWardrobe(true)}>
           <span aria-hidden>👕</span> 衣櫃
         </button>
