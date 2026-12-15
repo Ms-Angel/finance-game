@@ -8,7 +8,7 @@
  */
 import { addDays, daysInMonth, diffDays, maxDate, monthDay, ym } from './dates';
 import { activeTransactions, computeBalances, type TxBase } from './ledger';
-import { assertPositiveInt, FinanceError, isDateString } from './money';
+import { assertPositiveInt, FinanceError, isDateString, taipeiDate } from './money';
 import type { BudgetMove, BudgetRule, Envelope, LedgerData, Posting, Transaction } from './types';
 import { budgetLines, monthCycle, movesIn, periodFor, ruleDayAmount, ruleFor, share, spentIn } from './week';
 export { monthCycle, movesIn, ruleDayAmount, ruleRangeAmount } from './week';
@@ -16,12 +16,16 @@ export { monthCycle, movesIn, ruleDayAmount, ruleRangeAmount } from './week';
 export const MODE_LABEL: Record<BudgetRule['mode'], string> = { daily: '每日', weekly: '每週', monthly: '每月', yearly: '每年' };
 
 /** 預算設定畫面的說明：每天固定 → 當月總額；每月固定 → 當月每日參考額。 */
-export function rulePreview(rule: Pick<BudgetRule, 'mode' | 'amount' | 'anchorDay' | 'chargeDate' | 'reserve'>, today: string): string {
+export function rulePreview(rule: Pick<BudgetRule, 'mode' | 'amount' | 'anchorDay' | 'billing' | 'chargeDate' | 'reserve'>, today: string): string {
   const a = rule.amount;
   if (rule.mode === 'daily') {
     const [y, m] = ym(today);
     const n = daysInMonth(y, m);
     return `每天 ${a.toLocaleString()} 元・${m} 月有 ${n} 天，本月總額 ${(a * n).toLocaleString()} 元`;
+  }
+  if (rule.mode === 'monthly' && rule.billing === 'bill') {
+    const c = monthCycle(today, rule.anchorDay ?? 1);
+    return `本期 ${md(c.start)}–${md(c.end)} 扣一次 ${a.toLocaleString()} 元・不平均到每天，也不算進每週可用`;
   }
   if (rule.mode === 'monthly') {
     const c = monthCycle(today, rule.anchorDay ?? 1);
@@ -31,9 +35,11 @@ export function rulePreview(rule: Pick<BudgetRule, 'mode' | 'amount' | 'anchorDa
   }
   if (rule.mode === 'weekly') return `每週 ${a.toLocaleString()} 元，平均每天約 ${Math.round(a / 7)} 元`;
   if (!rule.chargeDate) return '請設定扣款日';
-  const slots = rule.reserve === 'weekly' ? 52 : 12;
-  const per = Math.floor(a / slots);
-  return `每${rule.reserve === 'weekly' ? '週' : '月'}預留約 ${per.toLocaleString()} 元，扣款日 ${nextCharge(rule.chargeDate, today).replaceAll("-", "/")} 前存滿 ${a.toLocaleString()} 元・實際扣款時才記支出`;
+  const charge = nextCharge(rule.chargeDate, today);
+  const start = maxDate(addYears(charge, -1), today);
+  const slots = reserveSlots(rule.reserve, start, charge);
+  const per = Math.round(a / slots);
+  return `每${rule.reserve === 'weekly' ? '週' : '月'}預留約 ${per.toLocaleString()} 元（共 ${slots} 次），扣款日 ${charge.replaceAll('-', '/')} 前存滿 ${a.toLocaleString()} 元・實際扣款時才記支出`;
 }
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
@@ -55,6 +61,8 @@ export interface DayStatus {
   arrangeable: number;
   /** 這天所在的週已結算 */
   settled: boolean;
+  /** 這天在第一次設定預算之前 */
+  beforeSetup: boolean;
 }
 
 export function dayStatus(data: LedgerData, envelopeId: string, date: string): DayStatus | undefined {
@@ -67,8 +75,13 @@ export function dayStatus(data: LedgerData, envelopeId: string, date: string): D
   const left = budget - spent;
   const money = computeBalances(data).envelope.get(envelopeId) ?? 0;
   const settled = data.settlements.some((s) => s.periodStart <= date && s.periodEnd >= date);
-  const arrangeable = settled ? 0 : Math.max(0, Math.min(left, line.remaining, money));
-  return { envelope: line.envelope, rule: line.rule, date, base, budget, spent, left, arrangeable, settled };
+  // 第一次設定預算之前的日子沒有真正的預算，不能拿來安排結餘（避免憑空多出可存的錢）
+  const firstSet = data.budgetRules
+    .filter((r) => r.envelopeId === envelopeId)
+    .reduce((m, r) => (r.createdAt < m ? r.createdAt : m), '9999');
+  const beforeSetup = firstSet !== '9999' && date < taipeiDate(new Date(firstSet));
+  const arrangeable = settled || beforeSetup ? 0 : Math.max(0, Math.min(left, line.remaining, money));
+  return { envelope: line.envelope, rule: line.rule, date, base, budget, spent, left, arrangeable, settled, beforeSetup };
 }
 
 function checkOpenDay(data: LedgerData, date: string) {
@@ -211,8 +224,10 @@ export function planArrange(data: LedgerData, p: ArrangeInput): ArrangePlan {
   }
   const used = all.reduce((s, x) => s + x.amount, 0);
   if (!used) throw new FinanceError('請至少安排一筆金額');
-  if (!st.arrangeable) throw new FinanceError(`今天${st.envelope.name}沒有可以安排的結餘`);
-  if (used > st.arrangeable) throw new FinanceError(`今天${st.envelope.name}最多可以安排 ${st.arrangeable} 元`);
+  if (st.beforeSetup) throw new FinanceError('這天還沒有設定預算，沒有可安排的結餘');
+  const when = p.date === taipeiDate() ? '今天' : md(p.date) + ' ';
+  if (!st.arrangeable) throw new FinanceError(`${when}${st.envelope.name}沒有可以安排的結餘`);
+  if (used > st.arrangeable) throw new FinanceError(`${when}${st.envelope.name}最多可以安排 ${st.arrangeable} 元`);
   const name = st.envelope.name;
   const lines = [
     ...p.deposits.filter((x) => x.amount).map((x) => `存 ${x.amount} 元到「${envName(data, x.toEnvelopeId)}」（累積 ${x.amount} 元獎勵資格）`),
@@ -234,7 +249,7 @@ export function makeArrange(data: LedgerData, base: TxBase, p: ArrangeInput): Tr
       id: `${base.id}-${i++}`,
       date: p.date,
       kind: 'allocate',
-      memo: `${envName(data, src)}今日結餘存入`,
+      memo: `${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8))} ${envName(data, src)}結餘存入`,
       createdAt: base.now,
       updatedAt: base.now,
       postings: [
@@ -250,7 +265,7 @@ export function makeArrange(data: LedgerData, base: TxBase, p: ArrangeInput): Tr
       id: `${base.id}-${i++}`,
       date: p.date,
       kind: 'allocate',
-      memo: `${envName(data, src)}今日結餘挪給${envName(data, m.toEnvelopeId)}`,
+      memo: `${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8))} ${envName(data, src)}結餘挪給${envName(data, m.toEnvelopeId)}`,
       createdAt: base.now,
       updatedAt: base.now,
       postings: [
@@ -301,8 +316,23 @@ export interface ReserveStatus {
   chargeDue: boolean;
 }
 
+/** 從 start 到扣款日前一天，共有幾次預留（每月同日或每 7 天一次；一整年最多 12 或 52 次）。 */
+export function reserveSlots(reserve: BudgetRule['reserve'], start: string, charge: string): number {
+  return Math.max(1, reserveElapsed(reserve, start, addDays(charge, -1)));
+}
+
+/** 從 start 到 today 已經過了幾次預留（含 start 當次）。 */
+function reserveElapsed(reserve: BudgetRule['reserve'], start: string, today: string): number {
+  if (today < start) return 0;
+  if (reserve === 'weekly') return Math.min(52, Math.floor(diffDays(start, today) / 7) + 1);
+  const [y0, m0] = ym(start);
+  const [y1, m1] = ym(today);
+  return Math.min(12, (y1 - y0) * 12 + (m1 - m0) - (Number(today.slice(8, 10)) < Number(start.slice(8, 10)) ? 1 : 0) + 1);
+}
+
 /**
- * 年費：從上一個扣款日起，每月（或每週）累計預留，扣款日前存滿年費。
+ * 年費：從上一個扣款日（或開始設定的那天，取較晚者）起，每月（或每週）累計預留，扣款日前存滿年費。
+ * 例如 12/16 才設定、2/6 要包的紅包，只剩 2 次預留，每次約一半。
  * 預留的錢放在這個分帳，跨週、跨月保留，不算日常預算，也不會變成週結餘。
  */
 export function reserveStatus(data: LedgerData, envelopeId: string, today: string): ReserveStatus | undefined {
@@ -322,27 +352,20 @@ export function reserveStatus(data: LedgerData, envelopeId: string, today: strin
     charge = prev;
     chargeDue = true;
   }
-  const cycleStart = addYears(charge, -1);
-  const slots = rule.reserve === 'weekly' ? 52 : 12;
-  let elapsed: number;
-  if (rule.reserve === 'weekly') elapsed = Math.floor(diffDays(cycleStart, today) / 7) + 1;
-  else {
-    const [y0, m0] = ym(cycleStart);
-    const [y1, m1] = ym(today);
-    elapsed = (y1 - y0) * 12 + (m1 - m0) - (Number(today.slice(8, 10)) < Number(cycleStart.slice(8, 10)) ? 1 : 0) + 1;
-  }
-  elapsed = Math.max(1, Math.min(slots, elapsed));
+  const cycleStart = maxDate(addYears(charge, -1), rule.effectiveFrom);
+  const slots = reserveSlots(rule.reserve, cycleStart, charge);
+  const elapsed = Math.max(1, Math.min(slots, reserveElapsed(rule.reserve, cycleStart, today)));
   const due = chargeDue ? rule.amount : Math.floor((rule.amount * elapsed) / slots);
   const reserved = Math.max(0, computeBalances(data).envelope.get(envelopeId) ?? 0);
   return {
     envelope: env,
     rule,
     charge,
-    cycleStart: maxDate(cycleStart, rule.effectiveFrom),
+    cycleStart,
     due,
     reserved,
     pending: Math.max(0, due - reserved),
-    per: Math.floor(rule.amount / slots),
+    per: Math.round(rule.amount / slots),
     chargeDue,
   };
 }
@@ -356,4 +379,38 @@ export function yearlyEnvelopes(data: LedgerData, today: string): ReserveStatus[
 
 export function checkAmount(n: number) {
   assertPositiveInt(n);
+}
+
+// ───────────────────────── 月繳帳單（一次扣款） ─────────────────────────
+
+export interface BillStatus {
+  envelope: Envelope;
+  rule: BudgetRule;
+  start: string;
+  end: string;
+  /** 本期已扣（這個分帳的支出） */
+  spent: number;
+  /** 分帳裡的錢 */
+  money: number;
+  /** 本期還沒扣、但分帳裡的錢不夠的差額 */
+  pending: number;
+}
+
+/** 帳單一次扣的月繳：本期（例如 5 號起算）扣了沒、分帳的錢夠不夠。 */
+export function billStatus(data: LedgerData, envelopeId: string, today: string): BillStatus | undefined {
+  const env = data.envelopes.find((e) => e.id === envelopeId);
+  const rule = env && ruleFor(data.budgetRules, envelopeId, today);
+  if (!env || !rule || rule.mode !== 'monthly' || rule.billing !== 'bill' || !rule.amount) return undefined;
+  const c = monthCycle(today, rule.anchorDay ?? 1);
+  const spent = spentIn(data, envelopeId, c.start, c.end);
+  const money = Math.max(0, computeBalances(data).envelope.get(envelopeId) ?? 0);
+  const need = Math.max(0, rule.amount - spent);
+  return { envelope: env, rule, start: c.start, end: c.end, spent, money, pending: Math.max(0, need - money) };
+}
+
+export function monthlyBills(data: LedgerData, today: string): BillStatus[] {
+  return data.envelopes
+    .filter((e) => !e.archivedAt && e.kind === 'spending')
+    .map((e) => billStatus(data, e.id, today))
+    .filter((x): x is BillStatus => !!x);
 }

@@ -189,11 +189,12 @@ export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClos
   const [mode, setMode] = useState<BudgetRule['mode']>(rule?.mode ?? 'weekly');
   const [amount, setAmount] = useState(rule ? String(rule.amount) : '');
   const [anchor, setAnchor] = useState(String(rule?.anchorDay ?? 1));
+  const [billing, setBilling] = useState<'spread' | 'bill'>(rule?.billing ?? 'spread');
   const [charge, setCharge] = useState(rule?.chargeDate ?? '');
   const [reserve, setReserve] = useState<'monthly' | 'weekly'>(rule?.reserve ?? 'monthly');
   const amt = parseAmount(amount);
   const anchorDay = Math.min(31, Math.max(1, Number.parseInt(anchor, 10) || 1));
-  const preview = amt > 0 ? rulePreview({ mode, amount: amt, anchorDay, chargeDate: charge || undefined, reserve }, svc.today()) : '';
+  const preview = amt > 0 ? rulePreview({ mode, amount: amt, anchorDay, billing, chargeDate: charge || undefined, reserve }, svc.today()) : '';
   return (
     <Sheet onClose={onClose} label="設定預算">
       <h2 className="sheet-title">{envelope.name} 的預算</h2>
@@ -209,8 +210,18 @@ export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClos
       </span>
       <AmountInput value={amount} onChange={setAmount} autoFocus />
       {mode === 'monthly' && (
+        <div className="chips">
+          <Chip active={billing === 'spread'} onClick={() => setBilling('spread')}>
+            平均到每天（像餐費）
+          </Chip>
+          <Chip active={billing === 'bill'} onClick={() => setBilling('bill')}>
+            帳單一次扣（像手機費）
+          </Chip>
+        </div>
+      )}
+      {mode === 'monthly' && (
         <label>
-          <span className="field-label">每月幾號起算（例如發薪日）</span>
+          <span className="field-label">{billing === 'bill' ? '每月幾號起算（例如帳單扣款日）' : '每月幾號起算（例如發薪日）'}</span>
           <input inputMode="numeric" value={anchor} onChange={(e) => setAnchor(e.target.value.replace(/\D/g, '').slice(0, 2))} />
         </label>
       )}
@@ -249,6 +260,7 @@ export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClos
                 mode,
                 amount: amt,
                 anchorDay: mode === 'monthly' ? anchorDay : undefined,
+                billing: mode === 'monthly' ? billing : undefined,
                 chargeDate: mode === 'yearly' ? charge : undefined,
                 reserve: mode === 'yearly' ? reserve : undefined,
               }),
@@ -310,6 +322,6 @@ export function WeekStartSetting() {
 export function budgetText(rules: Parameters<typeof ruleFor>[0], envelopeId: string, periodStart: string): string {
   const r = ruleFor(rules, envelopeId, periodStart);
   if (!r) return '';
-  const extra = r.mode === 'monthly' && (r.anchorDay ?? 1) !== 1 ? `（${r.anchorDay} 號起）` : '';
+  const extra = r.mode === 'monthly' ? `${r.billing === 'bill' ? '帳單' : ''}${(r.anchorDay ?? 1) !== 1 ? `（${r.anchorDay} 號起）` : ''}` : '';
   return `${MODE_LABEL[r.mode]} ${r.amount.toLocaleString()}${extra}`;
 }

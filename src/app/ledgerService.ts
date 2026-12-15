@@ -411,6 +411,7 @@ export class LedgerService {
     mode: 'weekly' | 'daily' | 'monthly' | 'yearly';
     amount: number;
     anchorDay?: number;
+    billing?: 'spread' | 'bill';
     chargeDate?: string;
     reserve?: 'monthly' | 'weekly';
   }) {
@@ -440,6 +441,7 @@ export class LedgerService {
     return this.serial(async () => {
       const done = this.data.transactions.filter((t) => t.id.startsWith(`${p.opId}-`));
       if (done.length) return done;
+      if (p.date && p.date > this.today()) throw new FinanceError('還沒到的日子不能安排結餘');
       const txs = makeArrange(this.data, { id: p.opId, date: p.date ?? this.today(), now: this.nowIso() }, { ...p, date: p.date ?? this.today() });
       await this.apply({ transactions: txs });
       return txs;

@@ -108,6 +108,8 @@ export interface BudgetRule {
   envelopeId: string;
   mode: 'weekly' | 'daily' | 'monthly' | 'yearly';
   anchorDay?: number;
+  /** 月預算：spread＝平均到每天（像餐費）；bill＝帳單一次扣（像手機費），不算日常預算 */
+  billing?: 'spread' | 'bill';
   chargeDate?: string;
   reserve?: 'monthly' | 'weekly';
   amount: number;

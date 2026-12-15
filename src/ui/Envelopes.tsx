@@ -4,8 +4,8 @@ import { backfillItems, dailySummary } from '../core/week';
 import { AmountInput, Card, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
 import { envIcon, IconTile } from './icons';
 import { PendingSurplus } from './Surplus';
-import { TodayLine, YearlyCards } from './DayPlan';
-import { yearlyEnvelopes } from '../core/plan';
+import { BillCards, MonthLine, TodayLine, YearlyCards } from './DayPlan';
+import { monthlyBills, yearlyEnvelopes } from '../core/plan';
 import { BackfillList, Bar, BudgetEditor, budgetText, SettlePrompt } from './Week';
 
 const UNASSIGNED = '__unassigned__';
@@ -18,7 +18,7 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
   const period = svc.currentPeriod();
   const sum = useMemo(() => dailySummary(data, period), [data, period]);
   const budgeted = new Set(sum.lines.map((l) => l.envelope.id));
-  const yearly = new Set(yearlyEnvelopes(data, svc.today()).map((y) => y.envelope.id));
+  const yearly = new Set([...yearlyEnvelopes(data, svc.today()), ...monthlyBills(data, svc.today())].map((y) => y.envelope.id));
   const others = data.envelopes.filter((e) => !e.archivedAt && e.kind === 'spending' && !budgeted.has(e.id) && !yearly.has(e.id));
   const [budgetFor, setBudgetFor] = useState<Envelope | null>(null);
   const [allocate, setAllocate] = useState(false);
@@ -69,6 +69,7 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
               </span>
             </div>
             <Bar used={l.spent} total={l.budget} />
+            {l.rule?.mode === 'monthly' && <MonthLine envelopeId={l.envelope.id} amount={l.rule.amount} anchorDay={l.rule.anchorDay ?? 1} />}
             <TodayLine envelope={l.envelope} onToast={onToast} />
             <div className="budget-foot">
               <small className="muted">
@@ -83,6 +84,7 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
         );
       })}
 
+      <BillCards onToast={onToast} />
       <YearlyCards onToast={onToast} />
 
       <section className="card unassigned-card">

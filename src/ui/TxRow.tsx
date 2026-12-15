@@ -21,6 +21,7 @@ export function describeTx(data: LedgerData, tx: Transaction): TxView {
   const acc = (id?: string) => data.accounts.find((a) => a.id === id)?.name ?? '?';
   const envOf = (id?: string) => data.envelopes.find((e) => e.id === id);
   const envName = (id?: string) => envOf(id)?.name ?? '未分配';
+  const isCard = (id?: string) => data.accounts.find((a) => a.id === id)?.kind === 'credit_card';
   const accP = tx.postings.filter((p) => p.accountId);
   const envP = tx.postings.filter((p) => p.envelopeId);
   const memo = tx.memo && tx.memo !== KIND_LABEL[tx.kind] ? tx.memo : '';
@@ -31,7 +32,9 @@ export function describeTx(data: LedgerData, tx: Transaction): TxView {
         icon: envIcon(envOf(e)),
         tone: 'warm',
         title: memo || envName(e),
-        sub: `${acc(accP[0]?.accountId)}・${envName(e)}`,
+        sub: isCard(accP[0]?.accountId)
+          ? `刷 ${acc(accP[0]?.accountId)}（卡債增加）・${envName(e)}`
+          : `${acc(accP[0]?.accountId)} 付出・${envName(e)}`,
         amount: -Math.abs(accP[0]?.amount ?? 0),
         signed: true,
       };
@@ -45,12 +48,12 @@ export function describeTx(data: LedgerData, tx: Transaction): TxView {
     case 'transfer': {
       const from = accP.find((p) => p.amount < 0);
       const to = accP.find((p) => p.amount > 0);
-      return { icon: '🔁', tone: 'blue', title: memo || '轉帳', sub: `${acc(from?.accountId)}→${acc(to?.accountId)}`, amount: Math.abs(to?.amount ?? 0), signed: false };
+      return { icon: '🔁', tone: 'blue', title: memo || '轉帳', sub: `${acc(from?.accountId)} → ${acc(to?.accountId)}`, amount: Math.abs(to?.amount ?? 0), signed: false };
     }
     case 'card_payment': {
       const from = accP.find((p) => p.amount < 0);
       const to = accP.find((p) => p.amount > 0);
-      return { icon: '💳', tone: 'blue', title: memo || '繳卡費', sub: `${acc(from?.accountId)}→${acc(to?.accountId)}（不扣預算）`, amount: Math.abs(to?.amount ?? 0), signed: false };
+      return { icon: '💳', tone: 'blue', title: memo || '繳卡費', sub: `${acc(from?.accountId)} → ${acc(to?.accountId)}・卡債減少`, amount: Math.abs(to?.amount ?? 0), signed: false };
     }
     case 'opening_balance':
       return { icon: '🏦', tone: 'blue', title: '期初餘額', sub: acc(accP[0]?.accountId), amount: Math.abs(accP[0]?.amount ?? 0), signed: false };
@@ -87,7 +90,7 @@ export function describeTx(data: LedgerData, tx: Transaction): TxView {
       const from = envP.find((p) => p.amount < 0)?.envelopeId;
       const to = envP.find((p) => p.amount > 0)?.envelopeId;
       const amount = Math.abs(envP[0]?.amount ?? 0);
-      return { icon: '🔀', tone: 'blue', title: memo || '分配／調撥', sub: `${envName(from)}→${envName(to)}`, amount, signed: false };
+      return { icon: '🔀', tone: 'blue', title: memo || '分配／調撥', sub: `${envName(from)} → ${envName(to)}`, amount, signed: false };
     }
     case 'budget_adjust': {
       const m = tx.budgetMoves?.find((x) => x.date === tx.date) ?? tx.budgetMoves?.[0];
@@ -98,18 +101,50 @@ export function describeTx(data: LedgerData, tx: Transaction): TxView {
   }
 }
 
+/** 金流方向標籤：支出、收入、調撥、還款等，明細與首頁共用。 */
+export function flowOf(tx: Transaction): { label: string; cls: 'out' | 'in' | 'move' | 'pay' } {
+  const ref = tx.ref ?? '';
+  switch (tx.kind) {
+    case 'expense':
+    case 'installment_bill':
+      return { label: '支出', cls: 'out' };
+    case 'installment_purchase':
+      return { label: '分期刷卡', cls: 'out' };
+    case 'income':
+      return { label: '收入', cls: 'in' };
+    case 'refund':
+      return { label: '退款', cls: 'in' };
+    case 'card_payment':
+      return { label: '還款', cls: 'pay' };
+    case 'transfer':
+      return { label: '轉帳', cls: 'move' };
+    case 'opening_balance':
+      return { label: '期初', cls: 'move' };
+    case 'budget_adjust':
+      return { label: '預算', cls: 'move' };
+    case 'allocate':
+      return ref.startsWith('surplus:') || ref.startsWith('daily:') ? { label: '存入', cls: 'in' } : { label: '調撥', cls: 'move' };
+    default:
+      return { label: '紀錄', cls: 'move' };
+  }
+}
+
 /** 一行交易；點一下開啟修改。 */
 export function TxRow({ tx, onToast }: { tx: Transaction; onToast: (msg: string) => void }) {
   const data = useLedger();
   const [editing, setEditing] = useState(false);
   const v = describeTx(data, tx);
+  const flow = flowOf(tx);
   return (
     <li>
       <button className="tx-item" onClick={() => setEditing(true)}>
         <IconTile icon={v.icon} tone={v.tone} />
         <span className="tx-text">
           <strong>{v.title}</strong>
-          <small className="muted">{v.sub}</small>
+          <small className="muted">
+            <span className={`flow-tag ${flow.cls}`}>{flow.label}</span>
+            {v.sub}
+          </small>
         </span>
         {v.signed ? <Money value={v.amount} className={v.amount > 0 ? 'pos' : ''} signed /> : <Money value={v.amount} />}
       </button>

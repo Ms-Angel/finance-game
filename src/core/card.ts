@@ -310,16 +310,57 @@ export interface CardStatus {
   nextStatement?: string;
   /** 本期待繳超過準備的缺口（繳費時要從其他分帳補） */
   shortfall: number;
+  /** 可繳總額＝本期待繳＋未出帳（未來分期請用提前清償） */
+  payable: number;
 }
 
-export function cardStatus(data: LedgerData, cardId: string, today: string): CardStatus {
-  const card = data.accounts.find((a) => a.id === cardId);
+/**
+ * 某日最多可繳：取「那天當時」與「目前」兩者較小的值。
+ * 前者排除那天之後才刷的卡，後者排除之後已經繳掉的部分，避免溢繳。
+ * billed＝其中屬於本期待繳的部分，early＝提前還款（未出帳）的部分。
+ */
+export function payableOn(data: LedgerData, cardId: string, date: string): { billed: number; early: number; total: number } {
+  const then = cardStatus(data, cardId, date);
+  const now = cardStatus(data, cardId, '9999-12-31');
+  const total = Math.max(0, Math.min(then.payable, now.payable));
+  const billed = Math.min(then.billedDue, total);
+  return { billed, early: total - billed, total };
+}
+
+const AUTO_PAYMENT_MEMO = ['本期繳款', '提前還款', '本期繳款＋提前還款'];
+
+/** 這筆繳款怎麼分：先抵本期待繳，其餘是提前還款。 */
+export function paymentKind(billed: number, amount: number): string {
+  if (billed <= 0) return '提前還款';
+  return amount <= billed ? '本期繳款' : '本期繳款＋提前還款';
+}
+
+/** 只看某日（含）以前的交易：繳款日期之後才發生的刷卡不能算進那天的可繳額。 */
+export function ledgerAsOf(data: LedgerData, date: string): LedgerData {
+  return { ...data, transactions: data.transactions.filter((t) => t.date <= date) };
+}
+
+/** 某日當時還沒入帳的分期：入帳交易在那天之後，或還沒入帳。 */
+function unbilledAsOf(data: LedgerData, plan: InstallmentPlan, date: string): number {
+  if (plan.purchaseDate > date) return 0;
+  return plan.schedule
+    .filter((s) => {
+      const t = s.billedTxId ? data.transactions.find((x) => x.id === s.billedTxId && !x.deletedAt) : undefined;
+      return !(t && t.date <= date);
+    })
+    .reduce((a, s) => a + s.amount, 0);
+}
+
+/** 卡片在某一天的狀態（只看那天以前的交易）。 */
+export function cardStatus(full: LedgerData, cardId: string, today: string): CardStatus {
+  const card = full.accounts.find((a) => a.id === cardId);
   if (!card || card.kind !== 'credit_card') throw new FinanceError('請選擇信用卡');
+  const data = ledgerAsOf(full, today);
   const bal = computeBalances(data);
   const debt = 0 - (bal.account.get(cardId) ?? 0);
-  const futureInstallments = data.installments
-    .filter((p) => p.cardAccountId === cardId && isLivePlan(data, p))
-    .reduce((s, p) => s + unbilledOf(p), 0);
+  const futureInstallments = full.installments
+    .filter((p) => p.cardAccountId === cardId && isLivePlan(full, p))
+    .reduce((s, p) => s + unbilledAsOf(full, p, today), 0);
   const reserve = bal.envelope.get(reserveEnvelopeFor(data, cardId).id) ?? 0;
   const days = cardDays(card);
   let newCharges = 0;
@@ -349,6 +390,7 @@ export function cardStatus(data: LedgerData, cardId: string, today: string): Car
     dueDate,
     nextStatement,
     shortfall: Math.max(0, billedDue - reserve),
+    payable: Math.max(0, debt - futureInstallments),
   };
 }
 
@@ -366,14 +408,20 @@ export function makeCardPaymentCovered(
   if (!from || !isCashLike(from)) throw new FinanceError('請從現金或銀行帳戶繳款');
   const card = findCard(data, p.cardAccountId);
   const bal = computeBalances(data);
+  if (!isDateString(base.date)) throw new FinanceError('日期格式錯誤');
   const debt = 0 - (bal.account.get(card.id) ?? 0);
   const future = data.installments
     .filter((x) => x.cardAccountId === card.id && isLivePlan(data, x))
     .reduce((s, x) => s + unbilledOf(x), 0);
-  const payable = debt - future;
-  if (p.amount > payable) {
+  const on = payableOn(data, card.id, base.date);
+  if (p.amount > on.total) {
+    const laterCharges = on.total < debt - future;
     throw new FinanceError(
-      future ? `這張卡目前最多可繳 ${Math.max(0, payable)} 元；未來分期請用「提前清償」` : `這張卡目前只欠 ${debt} 元`,
+      laterCharges
+        ? `${Number(base.date.slice(5, 7))}/${Number(base.date.slice(8))} 這張卡最多可繳 ${on.total} 元；之後才刷的卡不能算進這天`
+        : future
+          ? `這張卡目前最多可繳 ${Math.max(0, on.total)} 元；未來分期請用「提前清償」`
+          : `這張卡目前只欠 ${debt} 元`,
     );
   }
   const reserve = reserveEnvelopeFor(data, card.id);
@@ -406,6 +454,8 @@ export function makeCardPaymentCovered(
     updatedAt: base.now,
     postings: postings.filter((x) => x.amount !== 0),
   };
-  if (base.memo?.trim()) tx.memo = base.memo.trim();
+  // 自動產生的說明（本期繳款／提前還款）在修改金額或日期時重新判斷
+  const memo = base.memo?.trim();
+  tx.memo = memo && !AUTO_PAYMENT_MEMO.includes(memo) ? memo : paymentKind(on.billed, p.amount);
   return tx;
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { billedOf, cardStatus, isLivePlan, refundedOf, unbilledOf } from '../core/card';
-import { shortDate } from '../core/dates';
+import { billedOf, cardStatus, isLivePlan, payableOn, paymentKind, refundedOf, unbilledOf } from '../core/card';
+import { addDays, shortDate } from '../core/dates';
 import type { Account, InstallmentPlan } from '../core/types';
 import {
   ACCOUNT_ICON,
@@ -23,7 +23,6 @@ export function CardPanel({ card, onEdit }: { card: Account; onEdit: () => void 
   const st = cardStatus(data, card.id, svc.today());
   const plans = data.installments.filter((p) => p.cardAccountId === card.id && isLivePlan(data, p) && !p.closedAt);
   const [daysOpen, setDaysOpen] = useState(false);
-  const payable = st.debt - st.futureInstallments;
 
   return (
     <div className="credit">
@@ -77,7 +76,7 @@ export function CardPanel({ card, onEdit }: { card: Account; onEdit: () => void 
             ))}
           </ul>
         )}
-        {payable > 0 && <PayCard cardId={card.id} payable={payable} suggested={st.billedDue || payable} reserve={st.reserve} />}
+        {st.payable > 0 && <PayCard cardId={card.id} />}
         <p className="hint center">繳卡費只清償卡債，不會重複扣除各分帳預算。</p>
       </div>
       {daysOpen && <CardDays card={card} onClose={() => setDaysOpen(false)} />}
@@ -197,32 +196,69 @@ function PlanRow({ plan }: { plan: InstallmentPlan }) {
 
 const UNASSIGNED = 'unassigned';
 
-/** 繳卡費；超過待繳卡費準備時要選擇從哪個分帳或未分配補足（D4）。 */
-function PayCard({ cardId, payable, suggested, reserve }: { cardId: string; payable: number; suggested: number; reserve: number }) {
+/**
+ * 繳卡費：分成「本期繳款」與「提前還款」兩個入口。
+ * 可繳額依繳款日期計算（那天之後才刷的卡不算），選好付款帳戶後預覽銀行餘額與卡債的前後差額。
+ * 超過待繳卡費準備時要選擇從哪個分帳或未分配補足（D4）。
+ */
+function PayCard({ cardId }: { cardId: string }) {
   const data = useLedger();
   const bal = useBalances();
   const svc = useService();
+  const today = svc.today();
   const { error, busy, run } = useAction();
   const cashLike = data.accounts.filter((a) => !a.archivedAt && a.kind !== 'credit_card');
   const envs = data.envelopes.filter((e) => !e.archivedAt && e.kind !== 'card_reserve');
-  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<null | 'billed' | 'early'>(null);
+  const [date, setDate] = useState(today);
   const [from, setFrom] = useState(cashLike.find((a) => a.kind === 'bank')?.id ?? cashLike[0]?.id);
-  const [amount, setAmount] = useState(String(suggested));
+  const [amount, setAmount] = useState('');
   const [cover, setCover] = useState(UNASSIGNED);
   const card = data.accounts.find((a) => a.id === cardId)!;
-  const fromName = cashLike.find((a) => a.id === from)?.name ?? '';
+  const now = payableOn(data, cardId, today);
+  const on = payableOn(data, cardId, date);
+  const st = cardStatus(data, cardId, '9999-12-31');
   const amt = parseAmount(amount);
-  const short = Math.max(0, amt - Math.max(0, reserve));
+  const reserve = Math.max(0, st.reserve);
+  const short = Math.max(0, amt - reserve);
+  const fromBal = from ? (bal.account.get(from) ?? 0) : 0;
+  const debt = st.debt;
+  const fromName = cashLike.find((a) => a.id === from)?.name ?? '';
+  const open = (m: 'billed' | 'early') => {
+    setMode(m);
+    setDate(today);
+    setAmount(String(m === 'billed' ? now.billed : now.total));
+  };
 
-  if (!open) {
+  if (!mode) {
     return (
-      <button className="primary block card-pay" onClick={() => setOpen(true)}>
-        ✓ 從{cashLike.find((a) => a.id === from)?.name ?? '銀行帳戶'}繳交本期卡費 ${suggested.toLocaleString()}
-      </button>
+      <div className="pay-choices">
+        <button className="primary block card-pay" disabled={now.billed <= 0} onClick={() => open('billed')}>
+          {now.billed > 0 ? `本期繳款 $${now.billed.toLocaleString()}` : '本期待繳 $0，不用繳'}
+        </button>
+        {now.early > 0 && (
+          <button className="secondary block" onClick={() => open('early')}>
+            提前還款（未出帳 ${now.early.toLocaleString()}）
+          </button>
+        )}
+      </div>
     );
   }
+  const max = mode === 'billed' ? on.total : on.total;
+  const kind = paymentKind(on.billed, amt);
+  const over = amt > max;
   return (
-    <div className="inline-form">
+    <div className="inline-form pay-form">
+      <strong>{mode === 'billed' ? '本期繳款' : '提前還款'}・{card.name}</strong>
+      <label>
+        <span className="field-label">繳款日期</span>
+        <input type="date" value={date} max={today} min={addDays(today, -60)} onChange={(e) => e.target.value && setDate(e.target.value)} />
+      </label>
+      <p className="muted small">
+        {shortDate(date)} 當天：本期待繳 ${on.billed.toLocaleString()}・未出帳 ${on.early.toLocaleString()}
+        {date < today ? '（之後才刷的卡不算進這天）' : ''}
+      </p>
+      <span className="field-label">付款帳戶</span>
       <div className="chips">
         {cashLike.map((a) => (
           <Chip key={a.id} active={from === a.id} onClick={() => setFrom(a.id)}>
@@ -231,13 +267,35 @@ function PayCard({ cardId, payable, suggested, reserve }: { cardId: string; paya
         ))}
       </div>
       <AmountInput value={amount} onChange={setAmount} />
-      <p className="hint">
-        從【{fromName}】轉出 ${amt.toLocaleString()} 清償【{card.name}】，這筆<strong>不會</strong>重複扣除用途預算。最多可繳 $
-        {payable.toLocaleString()}。
-      </p>
-      {short > 0 && (
+      {amt > 0 && !over && from && (
+        <div className="pay-preview" role="status">
+          <small className="muted">
+            這筆是「{kind}」：{fromName} → {card.name}
+          </small>
+          <div className="pay-line">
+            <span>{fromName}餘額</span>
+            <span>
+              ${fromBal.toLocaleString()} → <strong>${(fromBal - amt).toLocaleString()}</strong>
+            </span>
+            <span className="neg">−${amt.toLocaleString()}</span>
+          </div>
+          <div className="pay-line">
+            <span>{card.name}卡債</span>
+            <span>
+              ${debt.toLocaleString()} → <strong>${(debt - amt).toLocaleString()}</strong>
+            </span>
+            <span className="good">−${amt.toLocaleString()}</span>
+          </div>
+          <small className="muted">
+            待繳卡費準備用掉 ${Math.min(amt, reserve).toLocaleString()}
+            {short > 0 ? `，其餘 $${short.toLocaleString()} 從下面選的地方補` : ''}，不會重複扣用途預算。
+          </small>
+        </div>
+      )}
+      {over && <p className="error">{shortDate(date)} 最多可繳 ${max.toLocaleString()}</p>}
+      {short > 0 && !over && (
         <label>
-          <span className="field-label">準備只有 ${Math.max(0, reserve).toLocaleString()}，缺口 ${short.toLocaleString()} 從哪裡補</span>
+          <span className="field-label">準備只有 ${reserve.toLocaleString()}，缺口 ${short.toLocaleString()} 從哪裡補</span>
           <select value={cover} onChange={(e) => setCover(e.target.value)}>
             <option value={UNASSIGNED}>未分配（{bal.unassigned.toLocaleString()}）</option>
             {envs.map((e) => (
@@ -250,18 +308,18 @@ function PayCard({ cardId, payable, suggested, reserve }: { cardId: string; paya
       )}
       <ErrorText error={error} />
       <div className="row">
-        <button className="secondary" onClick={() => setOpen(false)}>
+        <button className="secondary" onClick={() => setMode(null)}>
           取消
         </button>
         <button
           className="primary"
-          disabled={busy || !from || amt <= 0}
+          disabled={busy || !from || amt <= 0 || over}
           onClick={async () => {
-            if (await run(() => svc.payCard({ fromAccountId: from!, cardAccountId: cardId, amount: amt, coverFrom: short ? cover : undefined })))
-              setOpen(false);
+            if (await run(() => svc.payCard({ fromAccountId: from!, cardAccountId: cardId, amount: amt, date, coverFrom: short ? cover : undefined })))
+              setMode(null);
           }}
         >
-          確認繳款
+          確認{kind}
         </button>
       </div>
     </div>
