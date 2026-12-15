@@ -1459,3 +1459,27 @@ button.primary.card-pay {
   line-height: 1;
   text-shadow: 0 0 1px #9a6a10, 0 1px 1px rgb(0 0 0 / 0.25);
 }
+
+.goal-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.85rem;
+}
+.goal-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend-swatch {
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--color-accent);
+}
+.legend-star {
+  width: 14px;
+  text-align: center;
+  color: #f5b82e;
+  text-shadow: 0 0 1px #9a6a10;
+}

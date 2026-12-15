@@ -75,11 +75,21 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
                 </span>
               ))}
             </div>
-            <small className="muted">
-              ★ {p.reached}/{g.stages.length}
-              {p.nextThreshold ? `・下一階段 ${p.nextThreshold.toLocaleString()}` : '・已完成'}
-              {g.deadline ? `・截止 ${shortDate(g.deadline)}` : ''}
-            </small>
+            {/* 格子＝目前已存；星星＝曾達成的階段（真正提領保留，誤記更正重算） */}
+            <div className="goal-legend">
+              <span>
+                <span className="legend-swatch" aria-hidden />
+                目前已存 <strong>${p.balance.toLocaleString()}</strong>（{Math.floor((p.balance / g.target) * 100)}%）
+              </span>
+              <span>
+                <span className="legend-star" aria-hidden>
+                  ★
+                </span>
+                曾達成階段 <strong>{p.reached}/{g.stages.length}</strong>
+                {p.nextThreshold ? `・下一顆星 ${p.nextThreshold.toLocaleString()}` : '・全部達成'}
+              </span>
+              {g.deadline && <span className="muted">截止 {shortDate(g.deadline)}</span>}
+            </div>
             {justIn > 0 && <small className="ok">本週剛從結算存入 +${justIn.toLocaleString()}！繼續保持</small>}
             {actions(g.envelopeId)}
           </section>
