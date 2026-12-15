@@ -266,7 +266,11 @@ export function makeOpeningBalance(
 // ───────────────────────── 驗證 ─────────────────────────
 
 export function validateTransaction(tx: Transaction): void {
-  if (!tx.postings.length) throw new FinanceError('交易沒有任何分錄');
+  if (!tx.postings.length && !(tx.kind === 'budget_adjust' && tx.budgetMoves?.length)) throw new FinanceError('交易沒有任何分錄');
+  for (const m of tx.budgetMoves ?? []) {
+    assertInt(m.delta);
+    if (!isDateString(m.date) || !m.envelopeId) throw new FinanceError('預算增減格式錯誤');
+  }
   for (const p of tx.postings) {
     assertInt(p.amount);
     if (!!p.accountId === !!p.envelopeId) {
@@ -312,7 +316,7 @@ export function validateLedger(
   }
   for (const r of data.budgetRules ?? []) {
     if (!envIds.has(r.envelopeId)) errors.push('預算規則指向不存在的分帳');
-    if (!isInt(r.amount) || r.amount < 0 || !isDateString(r.effectiveFrom) || (r.mode !== 'weekly' && r.mode !== 'daily'))
+    if (!isInt(r.amount) || r.amount < 0 || !isDateString(r.effectiveFrom) || !['weekly', 'daily', 'monthly', 'yearly'].includes(r.mode))
       errors.push('預算規則格式錯誤');
   }
   for (const st of data.settlements ?? []) {

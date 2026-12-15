@@ -50,7 +50,16 @@ export type TransactionKind =
   /** 分期入帳：該期金額從用途分帳移入待繳卡費準備，只在入帳那週占用一次。 */
   | 'installment_bill'
   /** 退款：現金／銀行或信用卡退回，並把預算還給用途分帳。 */
-  | 'refund';
+  | 'refund'
+  /** 只調整預算、不動錢（例如從本週之後幾天挪預算給今天）。沒有分錄。 */
+  | 'budget_adjust';
+
+/** 預算增減：某分帳某天的預算 ± delta。調整、挪給其他分帳、存到撲滿都記在這裡，日結與週結共用。 */
+export interface BudgetMove {
+  envelopeId: string;
+  date: string;
+  delta: number;
+}
 
 export interface Transaction {
   id: string;
@@ -63,6 +72,8 @@ export interface Transaction {
   postings: Posting[];
   /** 系統產生的交易所屬來源，例如 'installment:<id>'、'settlement:<id>:<envelopeId>'。 */
   ref?: string;
+  /** 這筆交易帶來的預算增減（V0.4 每日安排與當天調整） */
+  budgetMoves?: BudgetMove[];
 }
 
 export interface LedgerMeta {
@@ -88,11 +99,17 @@ export interface WeekConfig {
   cancelledAt?: string;
 }
 
-/** 用途分帳的預算規則。每週額或每日額，自 effectiveFrom 所在的週起生效。 */
+/**
+ * 用途分帳的預算規則，自 effectiveFrom 所在的週起生效。
+ * daily 每天固定、weekly 每週、monthly 每月（anchorDay 起算，例如發薪日）、yearly 年費（chargeDate 扣款，reserve 預留方式）。
+ */
 export interface BudgetRule {
   id: string;
   envelopeId: string;
-  mode: 'weekly' | 'daily';
+  mode: 'weekly' | 'daily' | 'monthly' | 'yearly';
+  anchorDay?: number;
+  chargeDate?: string;
+  reserve?: 'monthly' | 'weekly';
   amount: number;
   effectiveFrom: string;
   createdAt: string;

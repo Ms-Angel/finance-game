@@ -4,19 +4,22 @@ import { backfillItems, dailySummary } from '../core/week';
 import { AmountInput, Card, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
 import { envIcon, IconTile } from './icons';
 import { PendingSurplus } from './Surplus';
+import { TodayLine, YearlyCards } from './DayPlan';
+import { yearlyEnvelopes } from '../core/plan';
 import { BackfillList, Bar, BudgetEditor, budgetText, SettlePrompt } from './Week';
 
 const UNASSIGNED = '__unassigned__';
 
 /** 帳務 ① 分帳預算與調撥。剩餘合計與首頁「本週還可用」是同一個計算。 */
-export function BudgetTab() {
+export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
   const data = useLedger();
   const bal = useBalances();
   const svc = useService();
   const period = svc.currentPeriod();
   const sum = useMemo(() => dailySummary(data, period), [data, period]);
   const budgeted = new Set(sum.lines.map((l) => l.envelope.id));
-  const others = data.envelopes.filter((e) => !e.archivedAt && e.kind === 'spending' && !budgeted.has(e.id));
+  const yearly = new Set(yearlyEnvelopes(data, svc.today()).map((y) => y.envelope.id));
+  const others = data.envelopes.filter((e) => !e.archivedAt && e.kind === 'spending' && !budgeted.has(e.id) && !yearly.has(e.id));
   const [budgetFor, setBudgetFor] = useState<Envelope | null>(null);
   const [allocate, setAllocate] = useState(false);
   const { error: fixError, run: runFix } = useAction();
@@ -66,6 +69,7 @@ export function BudgetTab() {
               </span>
             </div>
             <Bar used={l.spent} total={l.budget} />
+            <TodayLine envelope={l.envelope} onToast={onToast} />
             <div className="budget-foot">
               <small className="muted">
                 分帳內實際有 <Money value={v} />
@@ -78,6 +82,8 @@ export function BudgetTab() {
           </section>
         );
       })}
+
+      <YearlyCards onToast={onToast} />
 
       <section className="card unassigned-card">
         <IconTile icon="💰" tone="coral" />

@@ -35,6 +35,7 @@ import {
   type TxBase,
 } from '../core/ledger';
 import { assertInt, FinanceError, taipeiDate } from '../core/money';
+import { isDailyDeposit, isPlanTx, makeAdjust, makeArrange, reserveStatus, type AdjustSource, type ArrangeInput } from '../core/plan';
 import { findOpeningBalance, readTxFields, rebuildTransaction, type TxFields } from '../core/edit';
 import {
   SCHEMA_VERSION,
@@ -362,6 +363,7 @@ export class LedgerService {
     if (!tx) throw new FinanceError('找不到這筆交易');
     if (fields.kind !== tx.kind) throw new FinanceError('不能變更交易類型，請刪除後重記');
     if (isSurplusDeposit(tx)) throw new FinanceError('結餘存入請在儲蓄撲滿的存入紀錄修改');
+    if (isPlanTx(tx)) throw new FinanceError('預算調整與結餘安排請刪除後重新安排');
     if (!isEditableTx(tx)) throw new FinanceError(SYSTEM_TX_MESSAGE);
     const next = rebuildTransaction(this.data, tx, { ...fields, memo: fields.memo?.trim() || undefined }, this.nowIso());
     await this.apply({ transactions: [next] }, { correction: true });
@@ -377,7 +379,7 @@ export class LedgerService {
     const tx = this.data.transactions.find((t) => t.id === id);
     if (!tx) throw new FinanceError('找不到這筆交易');
     if (tx.deletedAt) return; // 同一刪除重試：已經刪過，不再動作
-    if (isSurplusDeposit(tx)) checkDepositDeletable(this.data, tx);
+    if (isSurplusDeposit(tx) || isDailyDeposit(tx)) checkDepositDeletable(this.data, tx);
     const now = this.nowIso();
     const del = (t: Transaction) => ({ ...t, deletedAt: now, updatedAt: now });
     if (tx.kind === 'installment_purchase') {
@@ -404,12 +406,54 @@ export class LedgerService {
   }
 
   /** 設定用途分帳的每週額或每日額，從這週開始生效；過去的週保留原規則。金額 0＝取消預算。 */
-  async setBudget(p: { envelopeId: string; mode: 'weekly' | 'daily'; amount: number }) {
+  async setBudget(p: {
+    envelopeId: string;
+    mode: 'weekly' | 'daily' | 'monthly' | 'yearly';
+    amount: number;
+    anchorDay?: number;
+    chargeDate?: string;
+    reserve?: 'monthly' | 'weekly';
+  }) {
     const env = this.data.envelopes.find((e) => e.id === p.envelopeId);
     if (!env) throw new FinanceError('找不到分帳');
     const rule = makeBudgetRule(env, { ...p, id: newId(), now: this.nowIso(), effectiveFrom: this.currentPeriod().start });
     await this.apply({ budgetRules: [rule] });
     return rule;
+  }
+
+  /** 當天調整某分帳的預算；差額從未分配、其他分帳或本週之後幾天來。opId 重送只記一次。 */
+  adjustDay(p: { opId: string; envelopeId: string; date?: string; newAmount: number; source: AdjustSource }) {
+    return this.serial(async () => {
+      const done = this.data.transactions.find((t) => t.id === p.opId);
+      if (done) return done;
+      const tx = makeAdjust(this.data, { id: p.opId, date: p.date ?? this.today(), now: this.nowIso() }, { ...p, date: p.date ?? this.today() });
+      await this.apply({ transactions: [tx] });
+      return tx;
+    });
+  }
+
+  /**
+   * 安排某天的結餘：存到撲滿（累積獎勵資格）、挪給其他分帳；沒安排的留在原分帳。
+   * 與週結算共用同一份預算紀錄，存過、挪過的錢週末不會再算成結餘。opId 重送只記一次。
+   */
+  arrangeDay(p: { opId: string } & Omit<ArrangeInput, 'date'> & { date?: string }) {
+    return this.serial(async () => {
+      const done = this.data.transactions.filter((t) => t.id.startsWith(`${p.opId}-`));
+      if (done.length) return done;
+      const txs = makeArrange(this.data, { id: p.opId, date: p.date ?? this.today(), now: this.nowIso() }, { ...p, date: p.date ?? this.today() });
+      await this.apply({ transactions: txs });
+      return txs;
+    });
+  }
+
+  /** 年費：把到今天應預留、還沒撥進來的金額，從未分配撥到年費分帳。 */
+  reserveYearly(envelopeId: string) {
+    return this.serial(async () => {
+      const st = reserveStatus(this.data, envelopeId, this.today());
+      if (!st) throw new FinanceError('這個分帳沒有年費設定');
+      if (!st.pending) throw new FinanceError('目前不需要再預留');
+      return this.allocate({ toEnvelopeId: envelopeId, amount: st.pending, memo: `${st.envelope.name}預留` });
+    });
   }
 
   settle(period: Period) {

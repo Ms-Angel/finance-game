@@ -118,7 +118,7 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
         </div>
         {goals.length === 0 && piggies.length === 0 && <p className="muted">還沒有目標或撲滿。例如「日本旅行基金 10,000，分 5 階段」。</p>}
         <p className="hint">
-          手動存入、提領都不影響獎勵資格；只有從週結算結餘「存到目標」才會累積。階段獎勵 {points.toLocaleString()} 點（D6 暫定，Week 03 定價時決定是否保留）。
+          手動存入、提領都不影響獎勵資格；只有把每日或每週的預算結餘存到目標才會累積。階段獎勵 {points.toLocaleString()} 點（D6 暫定，Week 03 定價時決定是否保留）。
         </p>
       </Card>
 

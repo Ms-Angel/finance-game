@@ -226,6 +226,13 @@ export interface PointPricing {
 /** 測試用點價：每 10 元 1 點（無條件捨去）。正式點價 Week 03 定。 */
 export const TEST_PRICING: PointPricing = { version: 'test-1', points: (a) => Math.floor(a / 10) };
 
+/** 每日結餘存入（ref＝'daily:<日期>'）：在這週裡存的，算這週的獎勵資格。 */
+export function dailyDepositedIn(data: LedgerData, start: string, end: string): number {
+  return activeTransactions(data.transactions)
+    .filter((t) => t.kind === 'allocate' && t.ref?.startsWith('daily:') && t.date >= start && t.date <= end)
+    .reduce((sum, t) => sum + readDeposit(t).amount, 0);
+}
+
 export interface WeekEligibility {
   settlement: WeekSettlement;
   surplus: number;
@@ -237,15 +244,22 @@ export function eligibilityByWeek(data: LedgerData): WeekEligibility[] {
   return [...data.settlements]
     .sort((a, b) => a.periodStart.localeCompare(b.periodStart))
     .map((s) => {
-      const deposited = depositedIn(data, s);
+      const weekly = depositedIn(data, s);
+      const deposited = weekly + dailyDepositedIn(data, s.periodStart, s.periodEnd);
       const surplus = weekSurplus(s);
-      return { settlement: s, surplus, deposited, remaining: Math.max(0, surplus - deposited) };
+      // 每日存入已在當天扣掉預算，不占週結餘的可存額
+      return { settlement: s, surplus, deposited, remaining: Math.max(0, surplus - weekly) };
     });
 }
 
 /** 全部累積的獎勵資格（元）。 */
 export function totalEligible(data: LedgerData): number {
-  return eligibilityByWeek(data).reduce((a, w) => a + w.deposited, 0);
+  const settled = eligibilityByWeek(data).reduce((a, w) => a + w.deposited, 0);
+  const inSettled = (d: string) => data.settlements.some((s) => s.periodStart <= d && s.periodEnd >= d);
+  const open = activeTransactions(data.transactions)
+    .filter((t) => t.kind === 'allocate' && t.ref?.startsWith('daily:') && !inSettled(t.date))
+    .reduce((sum, t) => sum + readDeposit(t).amount, 0);
+  return settled + open;
 }
 
 /**

@@ -3,7 +3,7 @@
  * 只產生資料與交易草稿，不直接寫入；寫入由 LedgerService 負責。
  */
 import { weeklyToDailyAmounts } from './budget';
-import { addDays, diffDays, maxDate, weekday } from './dates';
+import { addDays, diffDays, maxDate, monthDay, weekday, ym } from './dates';
 import { activeTransactions } from './ledger';
 import { assertInt, FinanceError, isDateString } from './money';
 import type {
@@ -118,20 +118,89 @@ export function ruleFor(rules: BudgetRule[], envelopeId: string, periodStart: st
  * - 每日額 D：D × N。
  */
 export function budgetForPeriod(rule: BudgetRule | undefined, days: number): number {
-  if (!rule) return 0;
+  if (!rule || rule.mode === 'yearly' || rule.mode === 'monthly') return 0;
   return rule.mode === 'daily' ? rule.amount * days : weeklyToDailyAmounts(rule.amount, days).reduce((s, n) => s + n, 0);
 }
 
 export function makeBudgetRule(
   envelope: Envelope,
-  p: { id: string; now: string; mode: 'weekly' | 'daily'; amount: number; effectiveFrom: string },
+  p: { id: string; now: string; mode: BudgetRule['mode']; amount: number; effectiveFrom: string; anchorDay?: number; chargeDate?: string; reserve?: 'monthly' | 'weekly' },
 ): BudgetRule {
+  if (!['daily', 'weekly', 'monthly', 'yearly'].includes(p.mode)) throw new FinanceError('預算週期錯誤');
+  if (p.mode === 'monthly' && p.anchorDay !== undefined && (!Number.isInteger(p.anchorDay) || p.anchorDay < 1 || p.anchorDay > 31))
+    throw new FinanceError('起算日請填 1～31');
+  if (p.mode === 'yearly' && (!p.chargeDate || !isDateString(p.chargeDate))) throw new FinanceError('請設定扣款日');
   assertInt(p.amount, '預算');
   if (p.amount < 0) throw new FinanceError('預算不能為負');
   if (envelope.kind !== 'spending') throw new FinanceError('只有用途分帳可以設定每週預算');
   if (!isDateString(p.effectiveFrom)) throw new FinanceError('日期格式錯誤');
-  return { id: p.id, envelopeId: envelope.id, mode: p.mode, amount: p.amount, effectiveFrom: p.effectiveFrom, createdAt: p.now };
+  const rule: BudgetRule = { id: p.id, envelopeId: envelope.id, mode: p.mode, amount: p.amount, effectiveFrom: p.effectiveFrom, createdAt: p.now };
+  if (p.mode === 'monthly') rule.anchorDay = p.anchorDay ?? 1;
+  if (p.mode === 'yearly') {
+    rule.chargeDate = p.chargeDate;
+    rule.reserve = p.reserve ?? 'monthly';
+  }
+  return rule;
 }
+
+// ───────────────────────── 月週期（可自訂起算日，例如發薪日） ─────────────────────────
+
+export interface Cycle {
+  start: string;
+  end: string;
+  days: number;
+}
+
+/** 含 date 的月週期：從每月 anchorDay 號起算（該月沒有那天就取月底）。 */
+export function monthCycle(date: string, anchorDay = 1): Cycle {
+  const [y, m] = ym(date);
+  let start = monthDay(y, m, anchorDay);
+  if (start > date) start = monthDay(y, m - 1, anchorDay);
+  const [sy, sm] = ym(start);
+  const end = addDays(monthDay(sy, sm + 1, anchorDay), -1);
+  return { start, end, days: diffDays(start, end) + 1 };
+}
+
+/** 把 total 用累計取整分成 n 份，第 i 份（0 起算）。n 份加總剛好是 total。 */
+export const share = (total: number, n: number, i: number) => Math.floor((total * (i + 1)) / n) - Math.floor((total * i) / n);
+
+/** 規則分到某一天的預算額度（年費不算日常預算，回傳 0）。 */
+export function ruleDayAmount(rule: BudgetRule | undefined, date: string, period: Period): number {
+  if (!rule) return 0;
+  switch (rule.mode) {
+    case 'daily':
+      return rule.amount;
+    case 'weekly':
+      return weeklyToDailyAmounts(rule.amount, diffDays(period.start, date) + 1).pop() ?? 0;
+    case 'monthly': {
+      const c = monthCycle(date, rule.anchorDay ?? 1);
+      return share(rule.amount, c.days, diffDays(c.start, date));
+    }
+    default:
+      return 0;
+  }
+}
+
+/** 一段期間的規則預算（每週規則沿用原本的累計取整，其他逐日加總）。 */
+export function ruleRangeAmount(rule: BudgetRule | undefined, period: Period): number {
+  if (!rule || rule.mode === 'yearly') return 0;
+  if (rule.mode === 'weekly') return weeklyToDailyAmounts(rule.amount, period.days).reduce((s, n) => s + n, 0);
+  if (rule.mode === 'daily') return rule.amount * period.days;
+  let sum = 0;
+  for (let d = period.start; d <= period.end; d = addDays(d, 1)) sum += ruleDayAmount(rule, d, period);
+  return sum;
+}
+
+
+export const movesOf = (data: LedgerData) => activeTransactions(data.transactions).flatMap((t) => t.budgetMoves ?? []);
+
+/** 某分帳在期間內的預算增減合計。 */
+export function movesIn(data: LedgerData, envelopeId: string, start: string, end: string): number {
+  return movesOf(data)
+    .filter((m) => m.envelopeId === envelopeId && m.date >= start && m.date <= end)
+    .reduce((s, m) => s + m.delta, 0);
+}
+
 
 // ───────────────────────── 已用與週摘要 ─────────────────────────
 
@@ -161,8 +230,9 @@ export function budgetLines(data: LedgerData, period: Period): BudgetLine[] {
   for (const e of data.envelopes) {
     if (e.archivedAt || e.kind !== 'spending') continue;
     const rule = ruleFor(data.budgetRules, e.id, period.start);
-    if (!rule) continue;
-    const budget = budgetForPeriod(rule, period.days);
+    // 年費不是日常預算：預留的錢跨週保留，不算進本週可用與週結餘
+    if (!rule || rule.mode === 'yearly') continue;
+    const budget = ruleRangeAmount(rule, period) + movesIn(data, e.id, period.start, period.end);
     const spent = spentIn(data, e.id, period.start, period.end);
     out.push({ envelope: e, rule, budget, spent, remaining: budget - spent });
   }
@@ -193,7 +263,7 @@ export function lastSettlement(data: LedgerData): WeekSettlement | undefined {
 
 /** 已結束、還沒結算、且有設定預算的期間（由舊到新，最多 max 個）。 */
 export function unsettledPeriods(data: LedgerData, today: string, max = 12): Period[] {
-  if (!data.budgetRules.some((r) => r.amount > 0)) return [];
+  if (!data.budgetRules.some((r) => r.amount > 0 && r.mode !== 'yearly')) return [];
   const last = lastSettlement(data);
   const firstRule = data.budgetRules.map((r) => r.effectiveFrom).sort()[0];
   let d = last ? addDays(last.periodEnd, 1) : periodFor(data.weekConfigs, firstRule).start;

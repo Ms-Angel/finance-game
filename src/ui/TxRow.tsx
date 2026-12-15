@@ -89,6 +89,10 @@ export function describeTx(data: LedgerData, tx: Transaction): TxView {
       const amount = Math.abs(envP[0]?.amount ?? 0);
       return { icon: '🔀', tone: 'blue', title: memo || '分配／調撥', sub: `${envName(from)}→${envName(to)}`, amount, signed: false };
     }
+    case 'budget_adjust': {
+      const m = tx.budgetMoves?.find((x) => x.date === tx.date) ?? tx.budgetMoves?.[0];
+      return { icon: '📅', tone: 'blue', title: memo || '預算調整', sub: `${envName(m?.envelopeId)} 今天 ${m && m.delta > 0 ? '+' : ''}${m?.delta ?? 0}（本週之後幾天補回，不動錢）`, amount: Math.abs(m?.delta ?? 0), signed: false };
+    }
     default:
       return { icon: '•', tone: 'warm', title: KIND_LABEL[tx.kind] ?? '紀錄', sub: '', amount: 0, signed: false };
   }

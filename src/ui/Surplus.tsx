@@ -5,7 +5,7 @@ import {
   planSources,
   readDeposit,
   settlementOf,
-  totalEligible,
+  totalEligible, dailyDepositedIn,
   type SourceMode,
 } from '../core/surplus';
 import type { LedgerData, Transaction, WeekSettlement } from '../core/types';
@@ -184,6 +184,12 @@ export function EligibilityCard() {
   const weeks = eligibilityByWeek(data);
   const last = weeks[weeks.length - 1];
   const total = totalEligible(data);
+  // 本週還沒結算：每日結餘存入已經算進本週的獎勵資格
+  const svc = useService();
+  const cur = svc.currentPeriod();
+  const open = dailyDepositedIn(data, cur.start, cur.end);
+  const curSettled = data.settlements.some((s) => s.periodStart === cur.start);
+  const label = open > 0 && !curSettled ? { amt: open, p: cur, tag: '本週' } : last ? { amt: last.deposited, p: { start: last.settlement.periodStart, end: last.settlement.periodEnd }, tag: '結算週' } : null;
   return (
     <div className="eligibility">
       <span className="target-icon" aria-hidden>
@@ -191,11 +197,11 @@ export function EligibilityCard() {
       </span>
       <span>
         <strong>
-          {last ? `本週已累積 ${last.deposited.toLocaleString()} 元獎勵資格` : '還沒有獎勵資格'}
+          {label ? `本週已累積 ${label.amt.toLocaleString()} 元獎勵資格` : '還沒有獎勵資格'}
         </strong>
         <small className="muted">
-          {last ? `（${periodLabel({ start: last.settlement.periodStart, end: last.settlement.periodEnd, days: 0, transition: false })} 結算週）` : ''}
-          累計 {total.toLocaleString()} 元。把週結餘存到目標就會累積，點數在 Week 03 定價後換算。
+          {label ? `（${periodLabel({ start: label.p.start, end: label.p.end, days: 0, transition: false })} ${label.tag}）` : ''}
+          累計 {total.toLocaleString()} 元。把每日或每週結餘存到目標就會累積，點數在 Week 03 定價後換算。
         </small>
       </span>
     </div>

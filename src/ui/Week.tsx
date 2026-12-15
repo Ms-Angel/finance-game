@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { shortDate, weekdayLabel } from '../core/dates';
-import type { Envelope } from '../core/types';
+import type { BudgetRule, Envelope } from '../core/types';
+import { MODE_LABEL, rulePreview } from '../core/plan';
 import { weekSurplus } from '../core/surplus';
 import {
   backfillItems,
@@ -178,33 +179,62 @@ export function BackfillList() {
   );
 }
 
-/** 用途分帳的預算設定（每週額或每日額）。 */
+/** 用途分帳的預算設定：每日／每週／每月（可自訂起算日）／每年（年費預留）。 */
 export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClose: () => void }) {
   const data = useLedger();
   const svc = useService();
   const { error, busy, run } = useAction();
   const period = svc.currentPeriod();
   const rule = ruleFor(data.budgetRules, envelope.id, period.start);
-  const [mode, setMode] = useState<'weekly' | 'daily'>(rule?.mode ?? 'weekly');
+  const [mode, setMode] = useState<BudgetRule['mode']>(rule?.mode ?? 'weekly');
   const [amount, setAmount] = useState(rule ? String(rule.amount) : '');
+  const [anchor, setAnchor] = useState(String(rule?.anchorDay ?? 1));
+  const [charge, setCharge] = useState(rule?.chargeDate ?? '');
+  const [reserve, setReserve] = useState<'monthly' | 'weekly'>(rule?.reserve ?? 'monthly');
   const amt = parseAmount(amount);
+  const anchorDay = Math.min(31, Math.max(1, Number.parseInt(anchor, 10) || 1));
+  const preview = amt > 0 ? rulePreview({ mode, amount: amt, anchorDay, chargeDate: charge || undefined, reserve }, svc.today()) : '';
   return (
     <Sheet onClose={onClose} label="設定預算">
       <h2 className="sheet-title">{envelope.name} 的預算</h2>
       <div className="segmented">
-        <button className={mode === 'weekly' ? 'active' : ''} onClick={() => setMode('weekly')}>
-          每週
-        </button>
-        <button className={mode === 'daily' ? 'active' : ''} onClick={() => setMode('daily')}>
-          每日
-        </button>
+        {(['daily', 'weekly', 'monthly', 'yearly'] as const).map((m) => (
+          <button key={m} className={mode === m ? 'active' : ''} onClick={() => setMode(m)}>
+            {MODE_LABEL[m]}
+          </button>
+        ))}
       </div>
+      <span className="field-label">
+        {mode === 'daily' ? '每天固定' : mode === 'weekly' ? '每週固定' : mode === 'monthly' ? '每月固定' : '年費金額'}
+      </span>
       <AmountInput value={amount} onChange={setAmount} autoFocus />
+      {mode === 'monthly' && (
+        <label>
+          <span className="field-label">每月幾號起算（例如發薪日）</span>
+          <input inputMode="numeric" value={anchor} onChange={(e) => setAnchor(e.target.value.replace(/\D/g, '').slice(0, 2))} />
+        </label>
+      )}
+      {mode === 'yearly' && (
+        <>
+          <label>
+            <span className="field-label">下次扣款日</span>
+            <input type="date" value={charge} onChange={(e) => setCharge(e.target.value)} />
+          </label>
+          <span className="field-label">預留方式</span>
+          <div className="chips">
+            <Chip active={reserve === 'monthly'} onClick={() => setReserve('monthly')}>
+              每月預留
+            </Chip>
+            <Chip active={reserve === 'weekly'} onClick={() => setReserve('weekly')}>
+              每週預留
+            </Chip>
+          </div>
+        </>
+      )}
+      {preview && <p className="source-line">{preview}</p>}
       <p className="hint">
         從這週（{periodLabel(period)}）開始生效，過去的週保留原本的預算。
-        {mode === 'weekly'
-          ? ' 遇到不是 7 天的過渡週，依天數按比例計算（整數元）。'
-          : ` 一週 7 天＝$${(amt * 7).toLocaleString()}。`}
+        {mode === 'yearly' ? ' 年費不算日常預算，預留的錢跨週、跨月保留。' : ''}
         設為 0 即取消預算。
       </p>
       <ErrorText error={error} />
@@ -212,7 +242,19 @@ export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClos
         className="primary block"
         disabled={busy}
         onClick={async () => {
-          if (await run(() => svc.setBudget({ envelopeId: envelope.id, mode, amount: amt }))) onClose();
+          if (
+            await run(() =>
+              svc.setBudget({
+                envelopeId: envelope.id,
+                mode,
+                amount: amt,
+                anchorDay: mode === 'monthly' ? anchorDay : undefined,
+                chargeDate: mode === 'yearly' ? charge : undefined,
+                reserve: mode === 'yearly' ? reserve : undefined,
+              }),
+            )
+          )
+            onClose();
         }}
       >
         儲存
@@ -267,5 +309,7 @@ export function WeekStartSetting() {
 /** 分帳列表上顯示的預算文字，例如「每週 $2,100」。 */
 export function budgetText(rules: Parameters<typeof ruleFor>[0], envelopeId: string, periodStart: string): string {
   const r = ruleFor(rules, envelopeId, periodStart);
-  return r ? `${r.mode === 'weekly' ? '每週' : '每日'} $${r.amount.toLocaleString()}` : '';
+  if (!r) return '';
+  const extra = r.mode === 'monthly' && (r.anchorDay ?? 1) !== 1 ? `（${r.anchorDay} 號起）` : '';
+  return `${MODE_LABEL[r.mode]} ${r.amount.toLocaleString()}${extra}`;
 }

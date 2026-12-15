@@ -22,7 +22,7 @@ export function Finance({ tab, onTab, onToast }: { tab: FinanceTab; onTab: (t: F
           </button>
         ))}
       </div>
-      {tab === 'budget' && <BudgetTab />}
+      {tab === 'budget' && <BudgetTab onToast={onToast} />}
       {tab === 'accounts' && <Accounts />}
       {tab === 'savings' && <SavingsTab onToast={onToast} />}
     </>

@@ -20,6 +20,7 @@ export const KIND_LABEL: Record<Transaction['kind'], string> = {
   allocate: '分配',
   card_payment: '繳卡費',
   opening_balance: '期初餘額',
+  budget_adjust: '預算調整',
   installment_purchase: '分期消費',
   installment_bill: '分期入帳',
   refund: '退款',
