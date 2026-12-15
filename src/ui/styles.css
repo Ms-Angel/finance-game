@@ -1599,3 +1599,16 @@ button.primary.card-pay {
 .budget-left.paid {
   color: #3f8a5c;
 }
+/* 逐戶對帳 */
+.recon-box {
+  background: #e9f3ee;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 4px;
+}
+.tx-amount {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}

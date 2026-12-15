@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { isSurplusDeposit, readDeposit } from '../core/surplus';
+import type { AccountFlow } from '../core/reconcile';
 import type { LedgerData, Transaction } from '../core/types';
 import { Money, useLedger } from './common';
 import { EditTransaction, KIND_LABEL } from './EditTransaction';
@@ -90,7 +91,7 @@ export function describeTx(data: LedgerData, tx: Transaction): TxView {
       const from = envP.find((p) => p.amount < 0)?.envelopeId;
       const to = envP.find((p) => p.amount > 0)?.envelopeId;
       const amount = Math.abs(envP[0]?.amount ?? 0);
-      return { icon: '🔀', tone: 'blue', title: memo || '分配／調撥', sub: `${envName(from)} → ${envName(to)}`, amount, signed: false };
+      return { icon: '🔀', tone: 'blue', title: memo || '用途調撥', sub: `${envName(from)} → ${envName(to)}・不動銀行餘額`, amount, signed: false };
     }
     case 'budget_adjust': {
       const m = tx.budgetMoves?.find((x) => x.date === tx.date) ?? tx.budgetMoves?.[0];
@@ -123,18 +124,26 @@ export function flowOf(tx: Transaction): { label: string; cls: 'out' | 'in' | 'm
     case 'budget_adjust':
       return { label: '預算', cls: 'move' };
     case 'allocate':
-      return ref.startsWith('surplus:') || ref.startsWith('daily:') ? { label: '存入', cls: 'in' } : { label: '調撥', cls: 'move' };
+      return ref.startsWith('surplus:') || ref.startsWith('daily:') ? { label: '存入', cls: 'in' } : { label: '用途調撥', cls: 'move' };
     default:
       return { label: '紀錄', cls: 'move' };
   }
 }
 
 /** 一行交易；點一下開啟修改。 */
-export function TxRow({ tx, onToast }: { tx: Transaction; onToast: (msg: string) => void }) {
+export function TxRow({ tx, onToast, account }: { tx: Transaction; onToast: (msg: string) => void; account?: AccountFlow & { isCard: boolean } }) {
   const data = useLedger();
   const [editing, setEditing] = useState(false);
   const v = describeTx(data, tx);
-  const flow = flowOf(tx);
+  let flow = flowOf(tx);
+  let sub = v.sub;
+  // 篩選單一帳戶：轉帳與繳卡費標示轉入或轉出、對應帳戶，金額改成這個帳戶的增減
+  if (account && (tx.kind === 'transfer' || tx.kind === 'card_payment')) {
+    const other = data.accounts.find((a) => a.id === account.counterpartId)?.name ?? '?';
+    const pay = tx.kind === 'card_payment';
+    flow = account.direction === 'out' ? { label: pay ? '還款轉出' : '轉出', cls: 'out' } : { label: pay ? '還款轉入' : '轉入', cls: 'in' };
+    sub = account.direction === 'out' ? `轉出到 ${other}` : `從 ${other} 轉入`;
+  }
   return (
     <li>
       <button className="tx-item" onClick={() => setEditing(true)}>
@@ -143,10 +152,21 @@ export function TxRow({ tx, onToast }: { tx: Transaction; onToast: (msg: string)
           <strong>{v.title}</strong>
           <small className="muted">
             <span className={`flow-tag ${flow.cls}`}>{flow.label}</span>
-            {v.sub}
+            {sub}
           </small>
         </span>
-        {v.signed ? <Money value={v.amount} className={v.amount > 0 ? 'pos' : ''} signed /> : <Money value={v.amount} />}
+        {account ? (
+          <span className="tx-amount">
+            <Money value={account.delta} className={account.delta > 0 ? 'pos' : ''} signed />
+            <small className="muted">
+              {account.isCard ? '卡債' : '餘額'} <Money value={account.isCard ? -account.balanceAfter : account.balanceAfter} />
+            </small>
+          </span>
+        ) : v.signed ? (
+          <Money value={v.amount} className={v.amount > 0 ? 'pos' : ''} signed />
+        ) : (
+          <Money value={v.amount} />
+        )}
       </button>
       {editing && <TxEditor tx={tx} onClose={() => setEditing(false)} onDone={(m) => (setEditing(false), onToast(m))} />}
     </li>

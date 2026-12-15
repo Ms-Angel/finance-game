@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { shortDate } from '../core/dates';
-import { activeTransactions } from '../core/ledger';
+import { activeTransactions, computeBalances } from '../core/ledger';
+import { accountFlows, accountTotals } from '../core/reconcile';
 import { ACCOUNT_ICON, Chip, Money, useLedger, useService } from './common';
 import { describeTx, TxRow } from './TxRow';
 
@@ -31,6 +32,11 @@ export function History({ onToast }: { onToast: (msg: string) => void }) {
       .sort((a, b) => (a.t.date === b.t.date ? b.t.createdAt.localeCompare(a.t.createdAt) : b.t.date.localeCompare(a.t.date)));
   }, [data, month, account, q, showMoves]);
 
+  const acc = data.accounts.find((a) => a.id === account);
+  const flows = useMemo(() => (account ? accountFlows(data, account) : undefined), [data, account]);
+  const totals = flows ? accountTotals(flows, rows.map((r) => r.t)) : undefined;
+  const accBal = acc ? (computeBalances(data).account.get(acc.id) ?? 0) : 0;
+  const isCard = acc?.kind === 'credit_card';
   const spend = rows.filter(({ t }) => t.kind === 'expense' || t.kind === 'installment_bill' || t.kind === 'refund').reduce((s, { v }) => s - v.amount, 0);
   const income = rows.filter(({ t }) => t.kind === 'income').reduce((s, { v }) => s + v.amount, 0);
   const days = [...new Set(rows.map((r) => r.t.date))];
@@ -65,6 +71,17 @@ export function History({ onToast }: { onToast: (msg: string) => void }) {
             ))}
         </select>
       </div>
+      {acc && totals && (
+        <div className="recon-box">
+          <strong>
+            {acc.name}{isCard ? '目前卡債' : '目前餘額'} <Money value={isCard ? -accBal : accBal} />
+          </strong>
+          <small className="muted">
+            可以和銀行 App 的餘額直接對照。本月{isCard ? '還款' : '轉入／收入'} <Money value={totals.in} />・{isCard ? '刷卡' : '轉出／付款'}{' '}
+            <Money value={totals.out} />；每筆右下是那筆之後的{isCard ? '卡債' : '餘額'}。
+          </small>
+        </div>
+      )}
       <div className="month-total">
         <span>
           本月支出 <Money value={spend} />
@@ -75,24 +92,27 @@ export function History({ onToast }: { onToast: (msg: string) => void }) {
       </div>
       <div className="toggle-row">
         <Chip active={showMoves} onClick={() => setShowMoves(!showMoves)}>
-          {showMoves ? '✓ ' : ''}顯示分配調撥與期初
+          {showMoves ? '✓ ' : ''}顯示用途調撥與期初
         </Chip>
       </div>
       {rows.length === 0 && <p className="muted center">這個月沒有符合的紀錄。</p>}
       {days.map((d) => {
         const list = rows.filter((r) => r.t.date === d);
-        const sub = list.filter((r) => r.v.signed).reduce((s, r) => s + r.v.amount, 0);
+        // 篩選帳戶時，當日小計＝這個帳戶當天的增減，可對銀行流水
+        const sub = flows
+          ? list.reduce((s, r) => s + (flows.get(r.t.id)?.delta ?? 0), 0)
+          : list.filter((r) => r.v.signed).reduce((s, r) => s + r.v.amount, 0);
         return (
           <section key={d} className="day-group">
             <header className="day-head">
               <span>{shortDate(d)}</span>
               <span className="muted small">
-                當日小計 <Money value={sub} signed />
+                {flows ? '當日增減' : '當日小計'} <Money value={sub} signed />
               </span>
             </header>
             <ul className="tx-list">
               {list.map(({ t }) => (
-                <TxRow key={t.id} tx={t} onToast={onToast} />
+                <TxRow key={t.id} tx={t} onToast={onToast} account={flows?.get(t.id) && { ...flows.get(t.id)!, isCard }} />
               ))}
             </ul>
           </section>
