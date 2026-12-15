@@ -1612,3 +1612,48 @@ button.primary.card-pay {
   justify-items: end;
   gap: 2px;
 }
+/* 每個帳戶的用途明細 */
+.hold-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.hold-equation {
+  background: #f6efe4;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin: 0;
+  line-height: 1.6;
+}
+.hold-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hold-list li.free {
+  font-weight: 700;
+  border-top: 1px dashed var(--color-border, #e5d8c8);
+}
+.hold-list li.reserve {
+  color: #6b4aa0;
+}
+.acc-free {
+  display: block;
+}
+.unheld-card {
+  border: 1.5px dashed #e0a458;
+  background: #fff8ec;
+}
+.unheld-card li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.assign-form {
+  flex-basis: 100%;
+}
+.transfer-source {
+  display: grid;
+  gap: 6px;
+}

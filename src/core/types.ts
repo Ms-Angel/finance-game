@@ -36,6 +36,8 @@ export interface Posting {
   accountId?: string;
   envelopeId?: string;
   amount: number;
+  /** 分帳分錄：這筆用途的錢實際放在哪個現金／銀行帳戶；沒有＝待確認歸屬 */
+  holdAccountId?: string;
 }
 
 export type TransactionKind =
@@ -74,6 +76,8 @@ export interface Transaction {
   ref?: string;
   /** 這筆交易帶來的預算增減（V0.4 每日安排與當天調整） */
   budgetMoves?: BudgetMove[];
+  /** 使用者明確指定了持有帳戶，寫入時不再自動分配 */
+  holdsFixed?: boolean;
 }
 
 export interface LedgerMeta {
@@ -84,6 +88,8 @@ export interface LedgerMeta {
   timezone: 'Asia/Taipei';
   /** 目前啟用的點價版本；新結算的週會綁定這個版本。尚未定價時為空。 */
   pricingVersion?: string;
+  /** 每戶用途明細的資料版本；1＝已升級（新交易會記錄持有帳戶） */
+  holdsVersion?: number;
 }
 
 // ───────────── Week 02：預算、週結算、分期、儲蓄目標、獎勵 ─────────────

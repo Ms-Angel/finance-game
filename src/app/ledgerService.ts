@@ -32,8 +32,8 @@ import {
   makeIncome,
   makeOpeningBalance,
   makeTransfer,
-  type TxBase,
-} from '../core/ledger';
+  type TxBase, makeHoldAssignment } from '../core/ledger';
+import { assignHolds, migrateHolds } from '../core/holds';
 import { assertInt, FinanceError, taipeiDate } from '../core/money';
 import { isDailyDeposit, isPlanTx, makeAdjust, makeArrange, reserveStatus, type AdjustSource, type ArrangeInput } from '../core/plan';
 import { findOpeningBalance, readTxFields, rebuildTransaction, type TxFields } from '../core/edit';
@@ -103,6 +103,7 @@ export class LedgerService {
       await this.repo.commit({ meta: this.data.meta });
     }
     this.profile = await this.repo.loadProfile();
+    await this.migrateHolds();
     // 開啟 App 時補上已到期的分期入帳與獎勵
     const extra = this.reconcile(this.data, false);
     if (hasChanges(extra)) await this.apply(extra);
@@ -163,11 +164,36 @@ export class LedgerService {
     const meta = { ...this.data.meta, schemaVersion: SCHEMA_VERSION, lastModifiedAt: this.nowIso() };
     let draft = mergeChange(this.data, change, meta);
     const extra = this.reconcile(draft, !!opts.correction);
-    const all = combine(change, extra);
+    const all = this.withHolds(combine(change, extra));
     draft = mergeChange(this.data, all, meta);
     await this.repo.commit({ meta, ...all });
     this.data = draft;
     this.notify();
+  }
+
+  /** 新增或分錄有變動的交易，補上用途的持有帳戶（每戶用途明細）。依序計算，前一筆會影響後一筆。 */
+  private withHolds(change: Change): Change {
+    if (!change.transactions?.length) return change;
+    let d = this.data;
+    const out: Transaction[] = [];
+    for (const tx of change.transactions) {
+      const prev = this.data.transactions.find((t) => t.id === tx.id);
+      const changed = !prev || JSON.stringify(prev.postings) !== JSON.stringify(tx.postings);
+      const rest = d.transactions.filter((t) => t.id !== tx.id);
+      const next = changed ? assignHolds({ ...d, transactions: rest }, tx) : tx;
+      out.push(next);
+      d = { ...d, transactions: [...rest, next] };
+    }
+    return { ...change, transactions: out };
+  }
+
+  /** 舊資料升級：只有一個現金／銀行帳戶時直接補上持有帳戶；否則保留為「待確認歸屬」。 */
+  private async migrateHolds() {
+    if (this.data.meta.holdsVersion) return;
+    const transactions = migrateHolds(this.data);
+    const meta = { ...this.data.meta, holdsVersion: 1 };
+    await this.repo.commit({ meta, transactions });
+    this.data = mergeChange(this.data, { transactions }, meta);
   }
 
   private reconcile(draft: LedgerData, correction: boolean): Change {
@@ -289,6 +315,9 @@ export class LedgerService {
     fromAccountId: string;
     toAccountId: string;
     amount: number;
+    /** 待安排不夠時，這次動用哪個用途（及金額，預設全額） */
+    fromEnvelopeId?: string;
+    envelopeAmount?: number;
     date?: string;
     memo?: string;
   }) {
@@ -301,10 +330,19 @@ export class LedgerService {
     fromEnvelopeId?: string;
     toEnvelopeId?: string;
     amount: number;
+    /** 在哪個帳戶裡安排（用途調撥）；不指定時自動用待安排最多的帳戶 */
+    accountId?: string;
     date?: string;
     memo?: string;
   }) {
     const tx = makeAllocation(this.data, this.base(p.date, p.memo), p);
+    await this.apply({ transactions: [tx] });
+    return tx;
+  }
+
+  /** 把「待確認歸屬」的用途金額指定到某個帳戶。 */
+  async assignHold(p: { envelopeId: string; accountId: string; amount: number }) {
+    const tx = makeHoldAssignment(this.data, this.base(undefined, '指定用途歸屬'), p);
     await this.apply({ transactions: [tx] });
     return tx;
   }
@@ -574,6 +612,7 @@ export class LedgerService {
     await this.repo.replaceAll(backup.data, profile);
     this.data = withDefaults(structuredClone(backup.data));
     if (profile) this.profile = structuredClone(profile);
+    await this.migrateHolds();
     this.notify();
   }
 }

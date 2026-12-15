@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { openingBalanceOf } from '../core/edit';
 import { CardPanel } from './Cards';
+import { AccountDetail, UnheldCard, useHolds } from './AccountHolds';
 import type { AccountKind } from '../core/types';
 import {
   ACCOUNT_ICON,
@@ -26,6 +27,8 @@ export function Accounts() {
   const cards = accounts.filter((a) => a.kind === 'credit_card');
   const cashLike = accounts.filter((a) => a.kind !== 'credit_card');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const view = useHolds();
   const [notice, setNotice] = useState<string | null>(null);
 
   return (
@@ -50,14 +53,28 @@ export function Accounts() {
         <Money value={bal.cashTotal} className="hero-num green" />
       </section>
 
+      {detailId && (
+        <AccountDetail
+          accountId={detailId}
+          onClose={() => setDetailId(null)}
+          onEdit={() => {
+            setEditingId(detailId);
+            setDetailId(null);
+          }}
+        />
+      )}
+      <UnheldCard />
+
       <Card title="現金與銀行" action={<AddAccount />}>
+        <p className="hint">點帳戶看裡面的錢分給哪些用途、還有多少待安排。</p>
         {cashLike.length === 0 && <p className="muted">尚未新增。</p>}
         <ul className="list">
           {cashLike.map((a) => (
             <li key={a.id}>
-              <button className="tx-row" onClick={() => setEditingId(a.id)}>
+              <button className="tx-row" onClick={() => setDetailId(a.id)} aria-label={`${a.name}的用途明細`}>
                 <span>
-                  {ACCOUNT_ICON[a.kind]} {a.name} <small className="link-text">修改</small>
+                  {ACCOUNT_ICON[a.kind]} {a.name}
+                  <small className="muted acc-free">待安排 {(view.free.get(a.id) ?? 0).toLocaleString()}・用途明細 ›</small>
                 </span>
                 <Money value={bal.account.get(a.id) ?? 0} />
               </button>

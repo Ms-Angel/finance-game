@@ -1,4 +1,5 @@
 import { assertPositiveInt, assertInt, FinanceError, isDateString } from './money';
+import { computeHolds, heldIn } from './holds';
 import type {
   Account,
   Envelope,
@@ -161,7 +162,7 @@ export function makeExpense(
 export function makeTransfer(
   data: LedgerData,
   base: TxBase,
-  p: { fromAccountId: string; toAccountId: string; amount: number },
+  p: { fromAccountId: string; toAccountId: string; amount: number; fromEnvelopeId?: string; envelopeAmount?: number },
 ): Transaction {
   assertPositiveInt(p.amount);
   if (p.fromAccountId === p.toAccountId) throw new FinanceError('轉出與轉入帳戶不能相同');
@@ -170,10 +171,29 @@ export function makeTransfer(
   if (!isCashLike(from) || !isCashLike(to)) {
     throw new FinanceError('轉帳只限現金與銀行帳戶；繳卡費請用「繳卡費」');
   }
-  return makeTx(base, 'transfer', [
+  // 預設從轉出帳戶的「待安排」轉出；不夠時要指定這次動用哪個用途。轉入的錢在對方帳戶成為待安排。
+  const view = computeHolds(data);
+  const envPart = p.fromEnvelopeId ? (p.envelopeAmount ?? p.amount) : 0;
+  if (envPart < 0 || envPart > p.amount) throw new FinanceError('動用用途的金額不正確');
+  const freePart = p.amount - envPart;
+  const free = view.free.get(from.id) ?? 0;
+  if (freePart > free) {
+    throw new FinanceError(`「${from.name}」的待安排只有 ${Math.max(0, free)} 元，還差 ${freePart - Math.max(0, free)} 元，請選這次動用哪個用途`);
+  }
+  const postings: Posting[] = [
     { accountId: from.id, amount: -p.amount },
     { accountId: to.id, amount: p.amount },
-  ]);
+  ];
+  if (envPart) {
+    const env = findEnvelope(data, p.fromEnvelopeId!);
+    if (env.kind === 'card_reserve') throw new FinanceError('待繳卡費準備只能用於繳卡費');
+    const inAcc = heldIn(view, from.id, env.id);
+    if (envPart > inAcc) throw new FinanceError(`「${from.name}」裡的${env.name}只有 ${Math.max(0, inAcc)} 元`);
+    postings.push({ envelopeId: env.id, amount: -envPart, holdAccountId: from.id });
+  }
+  const tx = makeTx(base, 'transfer', postings);
+  tx.holdsFixed = true;
+  return tx;
 }
 
 /**
@@ -181,14 +201,69 @@ export function makeTransfer(
  * fromEnvelopeId 或 toEnvelopeId 留空代表「未分配」。
  * 來源必須有足夠可動用資金（F03）。
  */
+/** 在某個帳戶裡安排用途：錢不離開這個帳戶，只改變它的用途明細與待安排。 */
+function makeAccountAllocation(
+  data: LedgerData,
+  base: TxBase,
+  p: { fromEnvelopeId?: string; toEnvelopeId?: string; amount: number; accountId: string },
+): Transaction {
+  const acc = findAccount(data, p.accountId);
+  if (!isCashLike(acc)) throw new FinanceError('請選擇現金或銀行帳戶');
+  const view = computeHolds(data);
+  const postings: Posting[] = [];
+  if (p.fromEnvelopeId) {
+    const from = findEnvelope(data, p.fromEnvelopeId);
+    if (from.kind === 'card_reserve') throw new FinanceError('待繳卡費準備只能用於繳卡費');
+    const avail = heldIn(view, acc.id, from.id);
+    if (avail < p.amount) throw new FinanceError(`「${acc.name}」裡的${from.name}只有 ${Math.max(0, avail)} 元`);
+    postings.push({ envelopeId: from.id, amount: -p.amount, holdAccountId: acc.id });
+  } else {
+    const free = view.free.get(acc.id) ?? 0;
+    if (free < p.amount) throw new FinanceError(`「${acc.name}」的待安排只有 ${Math.max(0, free)} 元`);
+  }
+  if (p.toEnvelopeId) {
+    const to = findEnvelope(data, p.toEnvelopeId);
+    if (to.kind === 'card_reserve') throw new FinanceError('待繳卡費準備由刷卡自動移入，不能手動分配');
+    postings.push({ envelopeId: to.id, amount: p.amount, holdAccountId: acc.id });
+  }
+  const tx = makeTx(base, 'allocate', postings);
+  tx.holdsFixed = true;
+  return tx;
+}
+
+/** 把「待確認歸屬」的用途金額指定到某個帳戶（舊資料升級後由使用者處理）。 */
+export function makeHoldAssignment(
+  data: LedgerData,
+  base: TxBase,
+  p: { envelopeId: string; accountId: string; amount: number },
+): Transaction {
+  assertPositiveInt(p.amount);
+  const acc = findAccount(data, p.accountId);
+  if (!isCashLike(acc)) throw new FinanceError('請選擇現金或銀行帳戶');
+  const env = findEnvelope(data, p.envelopeId);
+  const view = computeHolds(data);
+  const loose = view.unheld.get(env.id) ?? 0;
+  if (p.amount > loose) throw new FinanceError(`${env.name}待確認歸屬只有 ${loose} 元`);
+  const free = view.free.get(acc.id) ?? 0;
+  if (p.amount > free) throw new FinanceError(`「${acc.name}」的待安排只有 ${Math.max(0, free)} 元，放不下 ${p.amount} 元；請先確認這筆錢實際在哪個帳戶`);
+  const tx = makeTx(base, 'allocate', [
+    { envelopeId: env.id, amount: -p.amount },
+    { envelopeId: env.id, amount: p.amount, holdAccountId: acc.id },
+  ]);
+  tx.holdsFixed = true;
+  tx.ref = 'hold:assign';
+  return tx;
+}
+
 export function makeAllocation(
   data: LedgerData,
   base: TxBase,
-  p: { fromEnvelopeId?: string; toEnvelopeId?: string; amount: number },
+  p: { fromEnvelopeId?: string; toEnvelopeId?: string; amount: number; accountId?: string },
 ): Transaction {
   assertPositiveInt(p.amount);
   if (!p.fromEnvelopeId && !p.toEnvelopeId) throw new FinanceError('請選擇分帳');
   if (p.fromEnvelopeId === p.toEnvelopeId) throw new FinanceError('來源與目標不能相同');
+  if (p.accountId) return makeAccountAllocation(data, base, { ...p, accountId: p.accountId });
   const bal = computeBalances(data);
   const postings: Posting[] = [];
   if (p.fromEnvelopeId) {
@@ -276,6 +351,7 @@ export function validateTransaction(tx: Transaction): void {
     if (!!p.accountId === !!p.envelopeId) {
       throw new FinanceError('每條分錄只能指定帳戶或分帳其中之一');
     }
+    if (p.holdAccountId && !p.envelopeId) throw new FinanceError('只有分帳分錄可以指定持有帳戶');
   }
 }
 
@@ -301,6 +377,7 @@ export function validateLedger(
     for (const p of tx.postings ?? []) {
       if (p.accountId && !accIds.has(p.accountId)) errors.push(`交易 ${tx.id} 指向不存在的帳戶`);
       if (p.envelopeId && !envIds.has(p.envelopeId)) errors.push(`交易 ${tx.id} 指向不存在的分帳`);
+      if (p.holdAccountId && !accIds.has(p.holdAccountId)) errors.push(`交易 ${tx.id} 的用途指向不存在的帳戶`);
     }
   }
   for (const e of data.envelopes) {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { TransferSource, transferEnvelope, useHolds } from './AccountHolds';
 import {
   ACCOUNT_ICON,
   AmountInput,
@@ -43,6 +44,8 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
   const [date, setDate] = useState(svc.today());
   const [memo, setMemo] = useState('');
   const [installments, setInstallments] = useState(false);
+  const [sourceEnv, setSourceEnv] = useState<string | undefined>(undefined);
+  const view = useHolds();
   const [count, setCount] = useState('3');
 
   // 開發模式：記錄從開啟到送出的秒數與點擊次數
@@ -86,7 +89,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
         await svc.income({ accountId, amount: amt, date, memo: memoOrUndef });
       } else {
         if (!toAccountId) throw new Error('請選擇轉入帳戶');
-        await svc.transfer({ fromAccountId: accountId, toAccountId, amount: amt, date, memo: memoOrUndef });
+        await svc.transfer({ fromAccountId: accountId, toAccountId, amount: amt, date, memo: memoOrUndef, ...transferEnvelope(view, accountId, amt, sourceEnv) });
       }
     });
     if (!ok) return;
@@ -176,6 +179,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
                 </Chip>
               ))}
           </div>
+          <TransferSource fromAccountId={accountId} toAccountId={toAccountId} amount={amt} envelopeId={sourceEnv} onEnvelope={setSourceEnv} />
         </>
       )}
 

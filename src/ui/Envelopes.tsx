@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
+import { heldIn } from '../core/holds';
+import { isCashLike } from '../core/ledger';
+import { useHolds } from './AccountHolds';
 import type { Envelope, EnvelopeKind } from '../core/types';
 import { backfillItems, dailySummary } from '../core/week';
-import { AmountInput, Card, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
+import { AmountInput, Card, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService, ACCOUNT_ICON, Chip } from './common';
 import { envIcon, IconTile } from './icons';
 import { PendingSurplus } from './Surplus';
 import { BillCards, MonthLine, TodayLine, YearlyCards } from './DayPlan';
@@ -171,10 +174,16 @@ export function AllocateForm({ presetFrom, presetTo, onDone }: { presetFrom?: st
   const [to, setTo] = useState(presetTo ?? '');
   const [amount, setAmount] = useState('');
   const [done, setDone] = useState<string | null>(null);
+  // 用途調撥在某個帳戶裡進行：錢不離開帳戶，只改變它的用途明細
+  const view = useHolds();
+  const cash = data.accounts.filter((a) => !a.archivedAt && isCashLike(a));
+  const availIn = (accId: string, id: string) => (id === UNASSIGNED ? (view.free.get(accId) ?? 0) : heldIn(view, accId, id));
+  const [acc, setAcc] = useState(() => [...cash].sort((a, b) => availIn(b.id, presetFrom ?? UNASSIGNED) - availIn(a.id, presetFrom ?? UNASSIGNED))[0]?.id ?? '');
 
   if (envs.length === 0) return <p className="muted">先新增分帳。</p>;
 
   const opt = (id: string) => {
+    if (acc) return id === UNASSIGNED ? `待安排（${availIn(acc, id).toLocaleString()}）` : `${envs.find((x) => x.id === id)!.name}（${availIn(acc, id).toLocaleString()}）`;
     if (id === UNASSIGNED) return `未分配（${bal.unassigned.toLocaleString()}）`;
     const e = envs.find((x) => x.id === id)!;
     return `${e.name}（${(bal.envelope.get(e.id) ?? 0).toLocaleString()}）`;
@@ -183,6 +192,18 @@ export function AllocateForm({ presetFrom, presetTo, onDone }: { presetFrom?: st
 
   return (
     <div className="inline-form">
+      {cash.length > 0 && (
+        <>
+          <span className="field-label">在哪個帳戶裡安排（銀行餘額不變）</span>
+          <div className="chips">
+            {cash.map((a) => (
+              <Chip key={a.id} active={acc === a.id} onClick={() => setAcc(a.id)}>
+                {ACCOUNT_ICON[a.kind]} {a.name}
+              </Chip>
+            ))}
+          </div>
+        </>
+      )}
       <div className="row">
         <label className="grow">
           <span className="field-label">從</span>
@@ -221,6 +242,7 @@ export function AllocateForm({ presetFrom, presetTo, onDone }: { presetFrom?: st
               fromEnvelopeId: from === UNASSIGNED ? undefined : from,
               toEnvelopeId: to === UNASSIGNED ? undefined : to,
               amount: amt,
+              accountId: acc || undefined,
             }),
           );
           if (ok) {
@@ -231,7 +253,7 @@ export function AllocateForm({ presetFrom, presetTo, onDone }: { presetFrom?: st
           }
         }}
       >
-        確認移動
+        確認調撥
       </button>
     </div>
   );
