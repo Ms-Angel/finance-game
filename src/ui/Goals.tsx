@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { shortDate } from '../core/dates';
-import { evenStages, goalProgress, pointsBalance, stagesFromSteps } from '../core/goals';
+import { evenStages, goalProgress, pointsBalance, stageSegments, stagesFromSteps } from '../core/goals';
 import { activeTransactions } from '../core/ledger';
 import { depositsOf, readDeposit } from '../core/surplus';
 import { AmountInput, Card, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
@@ -8,7 +8,6 @@ import { AddEnvelope, AllocateForm } from './Envelopes';
 import { envIcon, IconTile } from './icons';
 import { EligibilityCard, PendingSurplus } from './Surplus';
 import { TxRow } from './TxRow';
-import { Bar } from './Week';
 
 /** 帳務 ③ 儲蓄撲滿：目標進度、無目的撲滿存提、獎勵資格、最近變動。 */
 export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
@@ -64,9 +63,20 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
                 </span>
               </span>
             </div>
-            <Bar used={p.balance} total={g.target} />
+            <div className="seg-bar" role="img" aria-label={`${p.reached} 顆星，共 ${g.stages.length} 階段`}>
+              {stageSegments(g, p.balance, p.peak).map((seg) => (
+                <span key={seg.threshold} className={`seg ${seg.star ? 'starred' : ''}`} title={`${seg.threshold.toLocaleString()}`}>
+                  <span className="seg-fill" style={{ width: `${seg.fill * 100}%` }} />
+                  {seg.star && (
+                    <span className="seg-star" aria-hidden>
+                      ★
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
             <small className="muted">
-              階段 {p.reached}/{g.stages.length}
+              ★ {p.reached}/{g.stages.length}
               {p.nextThreshold ? `・下一階段 ${p.nextThreshold.toLocaleString()}` : '・已完成'}
               {g.deadline ? `・截止 ${shortDate(g.deadline)}` : ''}
             </small>

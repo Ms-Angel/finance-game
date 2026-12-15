@@ -1426,3 +1426,36 @@ button.primary.card-pay {
   bottom: 3%;
   right: 3%;
 }
+
+/* 儲蓄目標分段進度：一階段一格，存到門檻亮金色實心星（存款里程碑，與商城積分分開） */
+.seg-bar {
+  display: flex;
+  gap: 3px;
+  margin: 2px 0;
+}
+.seg {
+  position: relative;
+  flex: 1;
+  height: 22px;
+  border-radius: 5px;
+  background: #efe6da;
+  overflow: hidden;
+}
+.seg-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--color-accent);
+}
+.seg.starred .seg-fill {
+  background: var(--color-accent);
+}
+.seg-star {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #f5b82e;
+  font-size: 15px;
+  line-height: 1;
+  text-shadow: 0 0 1px #9a6a10, 0 1px 1px rgb(0 0 0 / 0.25);
+}

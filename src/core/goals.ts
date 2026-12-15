@@ -85,6 +85,28 @@ export function goalProgress(data: LedgerData, goal: SavingGoal, balance: number
   return { goal, balance, peak, reached, nextThreshold: goal.stages[reached] };
 }
 
+export interface StageSegment {
+  /** 這一格的累計門檻 */
+  threshold: number;
+  /** 這一格目前存到幾成（0～1），依目前餘額 */
+  fill: number;
+  /** 星星：曾經存到這個門檻就亮（存款里程碑，與商城積分無關） */
+  star: boolean;
+}
+
+/**
+ * 儲蓄目標的分段進度：每個階段一格。
+ * 格子依目前餘額填色；星星依曾達到的最高餘額（真正提領後星星保留，誤記更正會跟著重算）。
+ * 手動存入、分帳調撥、週結餘存入都是同一個分帳的餘額，所以都會反映在這裡。
+ */
+export function stageSegments(goal: SavingGoal, balance: number, peak: number): StageSegment[] {
+  return goal.stages.map((threshold, i) => {
+    const prev = i === 0 ? 0 : goal.stages[i - 1];
+    const fill = Math.min(1, Math.max(0, (balance - prev) / (threshold - prev)));
+    return { threshold, fill, star: peak >= threshold };
+  });
+}
+
 /**
  * 比對目前帳本與獎勵事件，產生要新增的授予與收回事件。
  * correction＝這次變更是刪除或修改既有交易（誤記更正）；只有更正才會收回。
