@@ -94,14 +94,14 @@ export function findAccount(data: LedgerData, id: string): Account {
 
 function findEnvelope(data: LedgerData, id: string): Envelope {
   const e = data.envelopes.find((x) => x.id === id);
-  if (!e) throw new FinanceError('找不到分帳');
-  if (e.archivedAt) throw new FinanceError(`分帳「${e.name}」已封存`);
+  if (!e) throw new FinanceError('找不到用途');
+  if (e.archivedAt) throw new FinanceError(`用途「${e.name}」已封存`);
   return e;
 }
 
 export function reserveEnvelopeFor(data: LedgerData, cardAccountId: string): Envelope {
   const e = data.envelopes.find((x) => x.kind === 'card_reserve' && x.cardAccountId === cardAccountId);
-  if (!e) throw new FinanceError('找不到這張卡的待繳卡費準備');
+  if (!e) throw new FinanceError('找不到這張卡的已留作卡費');
   return e;
 }
 
@@ -148,7 +148,7 @@ export function makeExpense(
   const postings: Posting[] = [{ accountId: a.id, amount: -p.amount }];
   if (p.envelopeId) {
     const e = findEnvelope(data, p.envelopeId);
-    if (e.kind === 'card_reserve') throw new FinanceError('不能直接從待繳卡費準備支出');
+    if (e.kind === 'card_reserve') throw new FinanceError('不能直接從已留作卡費支出');
     postings.push({ envelopeId: e.id, amount: -p.amount });
   }
   if (a.kind === 'credit_card') {
@@ -186,7 +186,7 @@ export function makeTransfer(
   ];
   if (envPart) {
     const env = findEnvelope(data, p.fromEnvelopeId!);
-    if (env.kind === 'card_reserve') throw new FinanceError('待繳卡費準備只能用於繳卡費');
+    if (env.kind === 'card_reserve') throw new FinanceError('已留作卡費只能用於繳卡費');
     const inAcc = heldIn(view, from.id, env.id);
     if (envPart > inAcc) throw new FinanceError(`「${from.name}」裡的${env.name}只有 ${Math.max(0, inAcc)} 元`);
     postings.push({ envelopeId: env.id, amount: -envPart, holdAccountId: from.id });
@@ -213,7 +213,7 @@ function makeAccountAllocation(
   const postings: Posting[] = [];
   if (p.fromEnvelopeId) {
     const from = findEnvelope(data, p.fromEnvelopeId);
-    if (from.kind === 'card_reserve') throw new FinanceError('待繳卡費準備只能用於繳卡費');
+    if (from.kind === 'card_reserve') throw new FinanceError('已留作卡費只能用於繳卡費');
     const avail = heldIn(view, acc.id, from.id);
     if (avail < p.amount) throw new FinanceError(`「${acc.name}」裡的${from.name}只有 ${Math.max(0, avail)} 元`);
     postings.push({ envelopeId: from.id, amount: -p.amount, holdAccountId: acc.id });
@@ -223,7 +223,7 @@ function makeAccountAllocation(
   }
   if (p.toEnvelopeId) {
     const to = findEnvelope(data, p.toEnvelopeId);
-    if (to.kind === 'card_reserve') throw new FinanceError('待繳卡費準備由刷卡自動移入，不能手動分配');
+    if (to.kind === 'card_reserve') throw new FinanceError('已留作卡費由刷卡自動移入，不能手動分配');
     postings.push({ envelopeId: to.id, amount: p.amount, holdAccountId: acc.id });
   }
   const tx = makeTx(base, 'allocate', postings);
@@ -261,7 +261,7 @@ export function makeAllocation(
   p: { fromEnvelopeId?: string; toEnvelopeId?: string; amount: number; accountId?: string },
 ): Transaction {
   assertPositiveInt(p.amount);
-  if (!p.fromEnvelopeId && !p.toEnvelopeId) throw new FinanceError('請選擇分帳');
+  if (!p.fromEnvelopeId && !p.toEnvelopeId) throw new FinanceError('請選擇用途');
   if (p.fromEnvelopeId === p.toEnvelopeId) throw new FinanceError('來源與目標不能相同');
   if (p.accountId) return makeAccountAllocation(data, base, { ...p, accountId: p.accountId });
   const bal = computeBalances(data);
@@ -269,18 +269,18 @@ export function makeAllocation(
   if (p.fromEnvelopeId) {
     const from = findEnvelope(data, p.fromEnvelopeId);
     if (from.kind === 'card_reserve') {
-      throw new FinanceError('待繳卡費準備只能用於繳卡費');
+      throw new FinanceError('已留作卡費只能用於繳卡費');
     }
     const avail = bal.envelope.get(from.id) ?? 0;
     if (avail < p.amount) throw new FinanceError(`「${from.name}」可動用只有 ${avail} 元`);
     postings.push({ envelopeId: from.id, amount: -p.amount });
   } else if (bal.unassigned < p.amount) {
-    throw new FinanceError(`未分配只有 ${bal.unassigned} 元`);
+    throw new FinanceError(`待安排合計只有 ${bal.unassigned} 元`);
   }
   if (p.toEnvelopeId) {
     const to = findEnvelope(data, p.toEnvelopeId);
     if (to.kind === 'card_reserve') {
-      throw new FinanceError('待繳卡費準備由刷卡自動移入，不能手動分配');
+      throw new FinanceError('已留作卡費由刷卡自動移入，不能手動分配');
     }
     postings.push({ envelopeId: to.id, amount: p.amount });
   }
@@ -307,7 +307,7 @@ export function makeCardPayment(
   const reserve = reserveEnvelopeFor(data, card.id);
   const reserveBal = bal.envelope.get(reserve.id) ?? 0;
   if (reserveBal < p.amount) {
-    throw new FinanceError(`待繳卡費準備只有 ${reserveBal} 元，缺口 ${p.amount - reserveBal} 元`);
+    throw new FinanceError(`已留作卡費只有 ${reserveBal} 元，缺口 ${p.amount - reserveBal} 元`);
   }
   return makeTx(base, 'card_payment', [
     { accountId: from.id, amount: -p.amount },
@@ -349,9 +349,9 @@ export function validateTransaction(tx: Transaction): void {
   for (const p of tx.postings) {
     assertInt(p.amount);
     if (!!p.accountId === !!p.envelopeId) {
-      throw new FinanceError('每條分錄只能指定帳戶或分帳其中之一');
+      throw new FinanceError('每條分錄只能指定帳戶或用途其中之一');
     }
-    if (p.holdAccountId && !p.envelopeId) throw new FinanceError('只有分帳分錄可以指定持有帳戶');
+    if (p.holdAccountId && !p.envelopeId) throw new FinanceError('只有用途分錄可以指定持有帳戶');
   }
 }
 
@@ -363,7 +363,7 @@ export function validateLedger(
   const accIds = new Set(data.accounts.map((a) => a.id));
   const envIds = new Set(data.envelopes.map((e) => e.id));
   if (accIds.size !== data.accounts.length) errors.push('帳戶 ID 重複');
-  if (envIds.size !== data.envelopes.length) errors.push('分帳 ID 重複');
+  if (envIds.size !== data.envelopes.length) errors.push('用途 ID 重複');
   const txIds = new Set<string>();
   for (const tx of data.transactions) {
     if (txIds.has(tx.id)) errors.push(`交易 ID 重複：${tx.id}`);
@@ -376,13 +376,13 @@ export function validateLedger(
     }
     for (const p of tx.postings ?? []) {
       if (p.accountId && !accIds.has(p.accountId)) errors.push(`交易 ${tx.id} 指向不存在的帳戶`);
-      if (p.envelopeId && !envIds.has(p.envelopeId)) errors.push(`交易 ${tx.id} 指向不存在的分帳`);
+      if (p.envelopeId && !envIds.has(p.envelopeId)) errors.push(`交易 ${tx.id} 指向不存在的用途`);
       if (p.holdAccountId && !accIds.has(p.holdAccountId)) errors.push(`交易 ${tx.id} 的用途指向不存在的帳戶`);
     }
   }
   for (const e of data.envelopes) {
     if (e.kind === 'card_reserve' && (!e.cardAccountId || !accIds.has(e.cardAccountId))) {
-      errors.push(`待繳卡費準備「${e.name}」沒有對應的信用卡`);
+      errors.push(`已留作卡費「${e.name}」沒有對應的信用卡`);
     }
   }
   // Week 02 資料
@@ -392,7 +392,7 @@ export function validateLedger(
       errors.push('週起始日設定格式錯誤');
   }
   for (const r of data.budgetRules ?? []) {
-    if (!envIds.has(r.envelopeId)) errors.push('預算規則指向不存在的分帳');
+    if (!envIds.has(r.envelopeId)) errors.push('預算規則指向不存在的用途');
     if (!isInt(r.amount) || r.amount < 0 || !isDateString(r.effectiveFrom) || !['weekly', 'daily', 'monthly', 'yearly'].includes(r.mode))
       errors.push('預算規則格式錯誤');
   }
@@ -409,7 +409,7 @@ export function validateLedger(
       errors.push('分期計畫格式錯誤');
   }
   for (const g of data.goals ?? []) {
-    if (!envIds.has(g.envelopeId)) errors.push('儲蓄目標指向不存在的分帳');
+    if (!envIds.has(g.envelopeId)) errors.push('儲蓄目標指向不存在的用途');
     else if (!isInt(g.target) || !Array.isArray(g.stages) || !g.stages.every(isInt)) errors.push('儲蓄目標格式錯誤');
   }
   for (const r of data.rewards ?? []) {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { heldIn } from '../core/holds';
 import { isCashLike } from '../core/ledger';
-import { useHolds } from './AccountHolds';
+import { holdName, useHolds } from './AccountHolds';
 import type { Envelope, EnvelopeKind } from '../core/types';
 import { backfillItems, dailySummary } from '../core/week';
 import { AmountInput, Card, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService, ACCOUNT_ICON, Chip } from './common';
@@ -13,7 +13,7 @@ import { BackfillList, Bar, BudgetEditor, budgetText, SettlePrompt } from './Wee
 
 const UNASSIGNED = '__unassigned__';
 
-/** 帳務 ① 分帳預算與調撥。剩餘合計與首頁「本週還可用」是同一個計算。 */
+/** 帳務 ① 用途與預算、調撥。剩餘合計與首頁「本週還可用」是同一個計算。 */
 export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
   const data = useLedger();
   const bal = useBalances();
@@ -32,7 +32,7 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
   const fix = (e: Envelope, v: number) =>
     v < 0 && (
       <button className="link small" onClick={() => runFix(() => svc.allocate({ toEnvelopeId: e.id, amount: -v, memo: '補足缺口' }))}>
-        從未分配補足
+        從待安排補足
       </button>
     );
 
@@ -76,7 +76,7 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
             <TodayLine envelope={l.envelope} onToast={onToast} />
             <div className="budget-foot">
               <small className="muted">
-                分帳內實際有 <Money value={v} />
+                用途裡實際有 <Money value={v} />
               </small>
               {fix(l.envelope, v)}
               <button className="link small" onClick={() => setBudgetFor(l.envelope)}>
@@ -94,17 +94,17 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
         <IconTile icon="💰" tone="coral" />
         <span className="grow">
           <strong>
-            尚未分配資金：<Money value={bal.unassigned} />
+            待安排合計：<Money value={bal.unassigned} />
           </strong>
-          <small className="muted">可隨時調撥補貼分帳或存入撲滿</small>
+          <small className="muted">還沒安排用途的錢，可隨時調撥給用途或存入撲滿</small>
         </span>
         <button className="primary" onClick={() => setAllocate(true)}>
           調撥
         </button>
       </section>
 
-      <Card title={sum.lines.length ? '其他分帳' : '分帳'} action={<AddEnvelope />}>
-        {others.length === 0 && sum.lines.length === 0 && <p className="muted">還沒有分帳。新增「餐飲」「日用」「交通」等用途，再設定每週預算吧。</p>}
+      <Card title={sum.lines.length ? '其他用途' : '用途'} action={<AddEnvelope />}>
+        {others.length === 0 && sum.lines.length === 0 && <p className="muted">還沒有用途。新增「餐飲」「日用」「交通」等用途，再設定每週預算吧。</p>}
         {others.length === 0 && sum.lines.length > 0 && <p className="muted small">所有用途都設了預算。</p>}
         <ul className="list">
           {others.map((e) => {
@@ -130,27 +130,27 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
 
       <Card title="對帳">
         <div className="recon">
-          <span>現金與銀行</span>
+          <span>現金與銀行合計</span>
           <Money value={bal.cashTotal} />
-          <span>＝ 分帳合計（含撲滿）</span>
+          <span>＝ 用途合計（含撲滿）</span>
           <Money value={bal.envelopeTotal - bal.cardReserveTotal} />
-          <span>＋ 待繳卡費準備</span>
+          <span>＋ 已留作卡費</span>
           <Money value={bal.cardReserveTotal} />
-          <span>＋ 未分配</span>
+          <span>＋ 待安排合計</span>
           <Money value={bal.unassigned} />
         </div>
         {reserves.length > 0 && (
           <ul className="list">
             {reserves.map((e) => (
               <li key={e.id}>
-                <span className="small">{e.name}（刷卡時自動移入）</span>
+                <span className="small">{holdName(data, e)}（刷卡時自動移入）</span>
                 <Money value={bal.envelope.get(e.id) ?? 0} />
               </li>
             ))}
           </ul>
         )}
       </Card>
-      <p className="hint center">貼心規則：只有實際支出會扣分帳，繳卡費與轉帳不重複扣。</p>
+      <p className="hint center">貼心規則：只有實際支出會扣用途，繳卡費與轉帳不重複扣。</p>
 
       {budgetFor && <BudgetEditor envelope={budgetFor} onClose={() => setBudgetFor(null)} />}
       {allocate && (
@@ -163,7 +163,7 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
   );
 }
 
-/** 分帳之間移動錢；from/to 可預設（例如撲滿的手動存入、提領）。 */
+/** 用途之間移動錢；from/to 可預設（例如撲滿的手動存入、提領）。 */
 export function AllocateForm({ presetFrom, presetTo, onDone }: { presetFrom?: string; presetTo?: string; onDone?: (msg: string) => void }) {
   const data = useLedger();
   const bal = useBalances();
@@ -180,11 +180,11 @@ export function AllocateForm({ presetFrom, presetTo, onDone }: { presetFrom?: st
   const availIn = (accId: string, id: string) => (id === UNASSIGNED ? (view.free.get(accId) ?? 0) : heldIn(view, accId, id));
   const [acc, setAcc] = useState(() => [...cash].sort((a, b) => availIn(b.id, presetFrom ?? UNASSIGNED) - availIn(a.id, presetFrom ?? UNASSIGNED))[0]?.id ?? '');
 
-  if (envs.length === 0) return <p className="muted">先新增分帳。</p>;
+  if (envs.length === 0) return <p className="muted">先新增用途。</p>;
 
   const opt = (id: string) => {
     if (acc) return id === UNASSIGNED ? `待安排（${availIn(acc, id).toLocaleString()}）` : `${envs.find((x) => x.id === id)!.name}（${availIn(acc, id).toLocaleString()}）`;
-    if (id === UNASSIGNED) return `未分配（${bal.unassigned.toLocaleString()}）`;
+    if (id === UNASSIGNED) return `待安排合計（${bal.unassigned.toLocaleString()}）`;
     const e = envs.find((x) => x.id === id)!;
     return `${e.name}（${(bal.envelope.get(e.id) ?? 0).toLocaleString()}）`;
   };

@@ -24,6 +24,14 @@ export function holdName(data: LedgerData, e: Envelope): string {
 
 const fmt = (n: number) => n.toLocaleString();
 
+/** 現金帳戶說「現金餘額」，銀行帳戶說「銀行餘額」。 */
+export const balanceWord = (a?: { kind: string }) => (a?.kind === 'cash' ? '現金餘額' : '銀行餘額');
+/** 「生活銀行餘額」「錢包現金餘額」；名稱已以現金／銀行結尾就不重複。 */
+export function balanceLabel(a: { name: string; kind: string }) {
+  const w = balanceWord(a);
+  return a.name.endsWith(w.slice(0, 2)) ? `${a.name}餘額` : a.name + w;
+}
+
 /** 某帳戶的用途明細：各用途＋待安排＝銀行餘額。 */
 export function accountBreakdown(data: LedgerData, view: HoldView, accountId: string) {
   const m = view.byAccount.get(accountId) ?? new Map<string, number>();
@@ -49,7 +57,7 @@ export function AccountDetail({ accountId, onClose, onEdit }: { accountId: strin
         {ACCOUNT_ICON[account.kind]} {account.name}
       </h2>
       <div className="hold-total">
-        <span>銀行餘額</span>
+        <span>{balanceWord(account)}</span>
         <Money value={total} className="hero-num green" />
       </div>
       <p className="hold-equation">
@@ -70,7 +78,7 @@ export function AccountDetail({ accountId, onClose, onEdit }: { accountId: strin
           <Money value={free} />
         </li>
       </ul>
-      <p className="hint">調整用途只改變這個帳戶裡的分法，銀行餘額不變；實際付款或轉帳才會改變銀行餘額。</p>
+      <p className="hint">調整用途只改變這個帳戶裡的分法，{balanceWord(account)}不變；實際付款或轉帳才會改變{balanceWord(account)}。</p>
       <ArrangeInAccount accountId={accountId} />
       <button className="link" onClick={onEdit}>
         修改帳戶名稱或期初餘額
@@ -289,10 +297,10 @@ export function TransferSource({
           <strong>確認來源與去向</strong>
           <ul className="impact-list">
             <li>
-              {from.name}：{short > 0 ? `待安排 −${fmt(free)}、${env!.name} −${fmt(short)}` : `待安排 −${fmt(amount)}`}（餘額 {fmt(fromBal)} → {fmt(fromBal - amount)}）
+              {from.name}：{short > 0 ? `待安排 −${fmt(free)}、${env!.name} −${fmt(short)}` : `待安排 −${fmt(amount)}`}（{balanceWord(from)} {fmt(fromBal)} → {fmt(fromBal - amount)}）
             </li>
             <li>
-              {to.name}：待安排 +{fmt(amount)}（餘額 {fmt(toBal)} → {fmt(toBal + amount)}）
+              {to.name}：待安排 +{fmt(amount)}（{balanceWord(to)} {fmt(toBal)} → {fmt(toBal + amount)}）
             </li>
           </ul>
         </div>
@@ -321,7 +329,7 @@ export function HoldsChange({ before, after }: { before: LedgerData; after: Ledg
     <ul className="impact-list holds-change">
       {changes.map((c) => (
         <li key={c.accountId}>
-          <b className="acc-name">{name(c.accountId)}</b>：銀行餘額{' '}
+          <b className="acc-name">{name(c.accountId)}</b>：{balanceWord(after.accounts.find((a) => a.id === c.accountId))}{' '}
           {c.balance[0] === c.balance[1] ? `${fmt(c.balance[0])} 不變` : `${fmt(c.balance[0])} → ${fmt(c.balance[1])}`}
           {c.items.map((x) => (
             <span key={x.envelopeId}>

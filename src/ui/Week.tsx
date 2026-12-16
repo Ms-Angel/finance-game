@@ -31,7 +31,7 @@ export function Bar({ used, total }: { used: number; total: number }) {
 
 /**
  * 首頁主卡：本週日常預算還可用（UI-02）。
- * 數字來自 dailySummary，和「帳務 → 分帳預算」的剩餘合計是同一個計算。
+ * 數字來自 dailySummary，和「帳務 → 用途與預算」的剩餘合計是同一個計算。
  */
 export function DailyBudgetCard({ onOpenBudget }: { onOpenBudget: () => void }) {
   const data = useLedger();
@@ -51,11 +51,12 @@ export function DailyBudgetCard({ onOpenBudget }: { onOpenBudget: () => void }) 
   }
   const names = sum.lines.map((l) => l.envelope.name).join('／');
   return (
-    <button className="card hero-card" onClick={onOpenBudget} aria-label="本週日常預算還可用，點此看分帳預算">
+    <button className="card hero-card" onClick={onOpenBudget} aria-label="本週日常預算還可用：本週各項日常用途剩下的預算合計，點此看用途與預算">
       <span className="hero-row">
         <span className="hero-label">{period.transition ? `過渡週（${period.days} 天）` : '本週'}日常預算還可用</span>
         <Money value={sum.remaining} className="hero-num" />
       </span>
+      <small className="hero-hint">這是本週各項日常用途剩下的預算合計</small>
       <Bar used={sum.spent} total={sum.budget} />
       <small className="muted">
         預算 <Money value={sum.budget} />・已用 <Money value={sum.spent} />（含{names}）
@@ -173,7 +174,7 @@ export function BackfillList() {
           </li>
         ))}
       </ul>
-      <p className="hint">已結算的週不會重算。若要補回差額，請到「分帳」調撥；撲滿裡的錢不會被自動拉回。</p>
+      <p className="hint">已結算的週不會重算。若要補回差額，請到「用途與預算」調撥；撲滿裡的錢不會被自動拉回。</p>
       <ErrorText error={error} />
     </div>
   );

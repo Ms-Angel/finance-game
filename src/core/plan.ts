@@ -89,7 +89,7 @@ function checkOpenDay(data: LedgerData, date: string) {
   if (data.settlements.some((s) => s.periodStart <= date && s.periodEnd >= date)) throw new FinanceError('這天所在的週已結算，請到結算紀錄處理');
 }
 
-const envName = (data: LedgerData, id?: string) => (id ? data.envelopes.find((e) => e.id === id)?.name ?? '分帳' : '未分配');
+const envName = (data: LedgerData, id?: string) => (id ? data.envelopes.find((e) => e.id === id)?.name ?? '用途' : '待安排');
 
 // ───────────────────────── 當天調整預算 ─────────────────────────
 
@@ -115,7 +115,7 @@ export function planAdjust(data: LedgerData, p: { envelopeId: string; date: stri
   checkOpenDay(data, p.date);
   if (!Number.isSafeInteger(p.newAmount) || p.newAmount < 0) throw new FinanceError('請輸入 0 以上的整數金額');
   const st = dayStatus(data, p.envelopeId, p.date);
-  if (!st) throw new FinanceError('這個分帳這週沒有預算');
+  if (!st) throw new FinanceError('這個用途這週沒有預算');
   const delta = p.newAmount - st.budget;
   if (!delta) throw new FinanceError('金額沒有改變');
   const name = st.envelope.name;
@@ -128,7 +128,7 @@ export function planAdjust(data: LedgerData, p: { envelopeId: string; date: stri
     const period = periodFor(data.weekConfigs, p.date);
     const days: string[] = [];
     for (let d = addDays(p.date, 1); d <= period.end; d = addDays(d, 1)) days.push(d);
-    if (!days.length) throw new FinanceError('這週已經沒有之後的日子，請改從未分配或其他分帳');
+    if (!days.length) throw new FinanceError('這週已經沒有之後的日子，請改從待安排或其他用途');
     const parts = days.map((_, i) => share(amt, days.length, i));
     days.forEach((d, i) => {
       if (parts[i]) moves.push({ envelopeId: p.envelopeId, date: d, delta: delta > 0 ? -parts[i] : parts[i] });
@@ -143,30 +143,30 @@ export function planAdjust(data: LedgerData, p: { envelopeId: string; date: stri
     from = delta > 0 ? `本週之後 ${days.length} 天的${name}` : `本週之後 ${days.length} 天的${name}`;
   } else if (p.source.kind === 'envelope') {
     const other = p.source.envelopeId;
-    if (other === p.envelopeId) throw new FinanceError('來源不能是同一個分帳');
+    if (other === p.envelopeId) throw new FinanceError('來源不能是同一個用途');
     const period = periodFor(data.weekConfigs, p.date);
     const line = budgetLines(data, period).find((l) => l.envelope.id === other);
-    if (!line) throw new FinanceError('來源分帳這週沒有預算');
+    if (!line) throw new FinanceError('來源用途這週沒有預算');
     const oname = line.envelope.name;
     if (delta > 0) {
       if (line.remaining < amt) throw new FinanceError(`${oname}本週預算只剩 ${Math.max(0, line.remaining)} 元`);
       const money = computeBalances(data).envelope.get(other) ?? 0;
-      if (money < amt) throw new FinanceError(`${oname}分帳裡只有 ${money} 元`);
+      if (money < amt) throw new FinanceError(`${oname}用途裡只有 ${money} 元`);
     } else {
       const money = computeBalances(data).envelope.get(p.envelopeId) ?? 0;
-      if (money < amt) throw new FinanceError(`${name}分帳裡只有 ${money} 元`);
+      if (money < amt) throw new FinanceError(`${name}用途裡只有 ${money} 元`);
     }
     moves.push({ envelopeId: other, date: p.date, delta: -delta });
     postings.push({ envelopeId: other, amount: -delta }, { envelopeId: p.envelopeId, amount: delta });
-    impacts.push(`${oname} 本週預算：${line.budget.toLocaleString()} → ${(line.budget - delta).toLocaleString()} 元，分帳的錢${delta > 0 ? '移出' : '移入'} ${amt.toLocaleString()} 元`);
+    impacts.push(`${oname} 本週預算：${line.budget.toLocaleString()} → ${(line.budget - delta).toLocaleString()} 元，用途的錢${delta > 0 ? '移出' : '移入'} ${amt.toLocaleString()} 元`);
     from = oname;
   } else {
     const bal = computeBalances(data);
-    if (delta > 0 && bal.unassigned < amt) throw new FinanceError(`未分配只有 ${Math.max(0, bal.unassigned)} 元`);
-    if (delta < 0 && (bal.envelope.get(p.envelopeId) ?? 0) < amt) throw new FinanceError(`${name}分帳裡的錢不夠退回`);
+    if (delta > 0 && bal.unassigned < amt) throw new FinanceError(`待安排合計只有 ${Math.max(0, bal.unassigned)} 元`);
+    if (delta < 0 && (bal.envelope.get(p.envelopeId) ?? 0) < amt) throw new FinanceError(`${name}用途裡的錢不夠退回`);
     postings.push({ envelopeId: p.envelopeId, amount: delta });
-    impacts.push(`未分配：${delta > 0 ? '−' : '＋'}${amt.toLocaleString()} 元（本週日常預算總額${delta > 0 ? '增加' : '減少'} ${amt.toLocaleString()} 元）`);
-    from = '未分配';
+    impacts.push(`待安排合計：${delta > 0 ? '−' : '＋'}${amt.toLocaleString()} 元（本週日常預算總額${delta > 0 ? '增加' : '減少'} ${amt.toLocaleString()} 元）`);
+    from = '待安排';
   }
   return { delta, moves, postings, impacts, from: delta > 0 ? `多出的 ${amt.toLocaleString()} 元從「${from}」來` : `少用的 ${amt.toLocaleString()} 元回到「${from}」` };
 }
@@ -208,11 +208,11 @@ export interface ArrangePlan {
 export function planArrange(data: LedgerData, p: ArrangeInput): ArrangePlan {
   checkOpenDay(data, p.date);
   const st = dayStatus(data, p.envelopeId, p.date);
-  if (!st) throw new FinanceError('這個分帳這週沒有預算');
+  if (!st) throw new FinanceError('這個用途這週沒有預算');
   const all = [...p.deposits, ...p.moves].filter((x) => x.amount);
   for (const x of all) {
     if (!Number.isSafeInteger(x.amount) || x.amount < 0) throw new FinanceError('請輸入 0 以上的整數金額');
-    if (x.toEnvelopeId === p.envelopeId) throw new FinanceError('不能安排到同一個分帳');
+    if (x.toEnvelopeId === p.envelopeId) throw new FinanceError('不能安排到同一個用途');
   }
   for (const d of p.deposits.filter((x) => x.amount)) {
     const to = data.envelopes.find((e) => e.id === d.toEnvelopeId);
@@ -220,7 +220,7 @@ export function planArrange(data: LedgerData, p: ArrangeInput): ArrangePlan {
   }
   for (const m of p.moves.filter((x) => x.amount)) {
     const to = data.envelopes.find((e) => e.id === m.toEnvelopeId);
-    if (!to || to.archivedAt || to.kind !== 'spending') throw new FinanceError('只能挪給其他用途分帳');
+    if (!to || to.archivedAt || to.kind !== 'spending') throw new FinanceError('只能挪給其他用途');
   }
   const used = all.reduce((s, x) => s + x.amount, 0);
   if (!used) throw new FinanceError('請至少安排一筆金額');
@@ -231,7 +231,7 @@ export function planArrange(data: LedgerData, p: ArrangeInput): ArrangePlan {
   const name = st.envelope.name;
   const lines = [
     ...p.deposits.filter((x) => x.amount).map((x) => `存 ${x.amount} 元到「${envName(data, x.toEnvelopeId)}」（累積 ${x.amount} 元獎勵資格）`),
-    ...p.moves.filter((x) => x.amount).map((x) => `挪 ${x.amount} 元給${envName(data, x.toEnvelopeId)}（本週預算與分帳的錢一起移）`),
+    ...p.moves.filter((x) => x.amount).map((x) => `挪 ${x.amount} 元給${envName(data, x.toEnvelopeId)}（本週預算與用途的錢一起移）`),
   ];
   const keep = st.left - used;
   if (keep > 0) lines.push(`留 ${keep} 元繼續當${name}`);

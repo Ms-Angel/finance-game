@@ -112,7 +112,7 @@ describe('修改交易', () => {
     const again = svc.snapshot.transactions.find((t) => t.id === tx.id)!;
     await expect(
       svc.editTransaction(tx.id, { ...readTxFields(svc.snapshot, again), amount: 1_500 }),
-    ).rejects.toThrow(/未分配/);
+    ).rejects.toThrow(/待安排合計/);
     expect(bal(svc).envelope.get(food.id)).toBe(600);
   });
 

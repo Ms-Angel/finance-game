@@ -94,7 +94,7 @@ export type SourceMode = 'auto' | 'unassigned';
 export function planSources(data: LedgerData, s: WeekSettlement, amount: number, mode: SourceMode): SourcePart[] {
   if (mode === 'unassigned') {
     const un = computeBalances(data).unassigned;
-    if (un < amount) throw new FinanceError(`未分配只有 ${Math.max(0, un)} 元`);
+    if (un < amount) throw new FinanceError(`待安排合計只有 ${Math.max(0, un)} 元`);
     return [{ amount }];
   }
   const out: SourcePart[] = [];
@@ -107,7 +107,7 @@ export function planSources(data: LedgerData, s: WeekSettlement, amount: number,
   }
   if (need > 0) {
     const have = amount - need;
-    throw new FinanceError(`用途分帳裡的結餘目前只有 ${have} 元可以存，可以改成「從未分配存」`);
+    throw new FinanceError(`用途裡的結餘目前只有 ${have} 元可以存，可以改成「從待安排存」`);
   }
   return out;
 }

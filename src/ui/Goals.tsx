@@ -38,7 +38,7 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
         ＋ 手動存入
       </button>
       <button className="secondary grow" onClick={() => setMove({ envelopeId, dir: 'out' })}>
-        提領回未分配
+        提領回待安排
       </button>
     </div>
   );
@@ -102,7 +102,7 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
             <IconTile icon={envIcon(e)} tone="warm" />
             <span className="grow">
               <strong>{e.name}</strong>
-              <small className="muted">{e.kind === 'piggy' ? '自由備用金，隨時可調回未分配應急' : '儲蓄分帳'}</small>
+              <small className="muted">{e.kind === 'piggy' ? '自由備用金，隨時可調回待安排應急' : '儲蓄用途'}</small>
             </span>
             <Money value={bal.envelope.get(e.id) ?? 0} className="big" />
           </div>
@@ -137,10 +137,10 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
       {move && (
         <Sheet onClose={() => setMove(null)} label={move.dir === 'in' ? '手動存入' : '提領'}>
           <h2 className="sheet-title">
-            {move.dir === 'in' ? '手動存入' : '提領回未分配'}・{data.envelopes.find((e) => e.id === move.envelopeId)?.name}
+            {move.dir === 'in' ? '手動存入' : '提領回待安排'}・{data.envelopes.find((e) => e.id === move.envelopeId)?.name}
           </h2>
           <p className="hint">
-            {move.dir === 'in' ? '從未分配或其他分帳移入，不會累積獎勵資格。' : '真正要用錢時提領；已得的獎勵資格會保留，舊週可存額也不會恢復。'}
+            {move.dir === 'in' ? '從待安排或其他用途移入，不會累積獎勵資格。' : '真正要用錢時提領；已得的獎勵資格會保留，舊週可存額也不會恢復。'}
           </p>
           <AllocateForm
             presetFrom={move.dir === 'out' ? move.envelopeId : undefined}

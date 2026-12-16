@@ -62,7 +62,7 @@ function SystemTransaction({ tx, onClose, onDone }: { tx: Transaction; onClose: 
           <div className="confirm-box">
             <p>
               {tx.kind === 'installment_purchase'
-                ? '取消後，已入帳的各期與退款會一起刪除，預算還回用途分帳。'
+                ? '取消後，已入帳的各期與退款會一起刪除，預算還回原用途。'
                 : '確定要刪除這筆退款嗎？餘額會重新計算。'}
             </p>
             <div className="row">
@@ -105,7 +105,7 @@ function EditableTransaction({ tx, onClose, onDone }: { tx: Transaction; onClose
 
   const envSelect = (value: string | undefined, onPick: (id: string | undefined) => void, exclude?: string) => (
     <select value={value ?? UNASSIGNED} onChange={(e) => onPick(e.target.value || undefined)}>
-      <option value={UNASSIGNED}>未分配</option>
+      <option value={UNASSIGNED}>待安排</option>
       {envs
         .filter((e) => e.id !== exclude)
         .map((e) => (
@@ -161,7 +161,7 @@ function EditableTransaction({ tx, onClose, onDone }: { tx: Transaction; onClose
           </label>
         </div>
       )}
-      {isOpening && <p className="hint">期初餘額也可以在「帳戶卡費」頁點帳戶修改。其他紀錄不受影響。</p>}
+      {isOpening && <p className="hint">期初餘額也可以在「帳戶與卡費」頁點帳戶修改。其他紀錄不受影響。</p>}
 
       <div className="row">
         <label className="grow">

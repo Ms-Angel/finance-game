@@ -285,9 +285,9 @@ export class LedgerService {
 
   async addEnvelope(p: { name: string; kind?: EnvelopeKind }) {
     const name = p.name.trim();
-    if (!name) throw new FinanceError('請輸入分帳名稱');
+    if (!name) throw new FinanceError('請輸入用途名稱');
     const kind = p.kind ?? 'spending';
-    if (kind === 'card_reserve') throw new FinanceError('待繳卡費準備會在新增信用卡時自動建立');
+    if (kind === 'card_reserve') throw new FinanceError('已留作卡費會在新增信用卡時自動建立');
     const env: Envelope = {
       id: newId(),
       name,
@@ -484,7 +484,7 @@ export class LedgerService {
     reserve?: 'monthly' | 'weekly';
   }) {
     const env = this.data.envelopes.find((e) => e.id === p.envelopeId);
-    if (!env) throw new FinanceError('找不到分帳');
+    if (!env) throw new FinanceError('找不到用途');
     const rule = makeBudgetRule(env, { ...p, id: newId(), now: this.nowIso(), effectiveFrom: this.currentPeriod().start });
     await this.apply({ budgetRules: [rule] });
     return rule;
@@ -520,7 +520,7 @@ export class LedgerService {
   reserveYearly(envelopeId: string) {
     return this.serial(async () => {
       const st = reserveStatus(this.data, envelopeId, this.today());
-      if (!st) throw new FinanceError('這個分帳沒有年費設定');
+      if (!st) throw new FinanceError('這個用途沒有年費設定');
       if (!st.pending) throw new FinanceError('目前不需要再預留');
       return this.allocate({ toEnvelopeId: envelopeId, amount: st.pending, memo: `${st.envelope.name}預留` });
     });

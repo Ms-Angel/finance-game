@@ -6,6 +6,7 @@ import { periodFor } from '../core/week';
 import type { LedgerData, Transaction } from '../core/types';
 import { ACCOUNT_ICON, Chip, Money, useLedger, useService } from './common';
 import { describeTx, TxRow, type TxView } from './TxRow';
+import { balanceLabel } from './AccountHolds';
 
 function shiftMonth(ym: string, n: number) {
   const [y, m] = ym.split('-').map(Number);
@@ -298,7 +299,7 @@ export function History({ onToast }: { onToast: (msg: string) => void }) {
       {acc && totals && !idle && (
         <div className="recon-box">
           <strong>
-            {acc.name}{isCard ? '目前卡債' : '目前餘額'} <Money value={isCard ? -accBal : accBal} />
+            {isCard ? `${acc.name}目前卡債` : balanceLabel(acc)} <Money value={isCard ? -accBal : accBal} />
           </strong>
           <small className="muted">
             可以和銀行 App 的餘額直接對照。{query || all ? '符合的紀錄' : rangeLabel}

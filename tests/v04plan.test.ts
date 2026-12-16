@@ -129,7 +129,7 @@ describe('當天調整：今天聚餐，餐費 300 → 400', () => {
   it('從交通挪：交通本週預算 700 → 600，錢一起移；從未分配：本週總額 +100', async () => {
     const { svc, food, bus } = await setup();
     const plan = planAdjust(svc.snapshot, { envelopeId: food.id, date: '2026-12-16', newAmount: 400, source: { kind: 'envelope', envelopeId: bus.id } });
-    expect(plan.impacts[1]).toBe('交通 本週預算：700 → 600 元，分帳的錢移出 100 元');
+    expect(plan.impacts[1]).toBe('交通 本週預算：700 → 600 元，用途的錢移出 100 元');
     await svc.adjustDay({ opId: 'a', envelopeId: food.id, newAmount: 400, source: { kind: 'envelope', envelopeId: bus.id } });
     expect([line(svc, food.id).budget, line(svc, bus.id).budget, money(svc, food.id), money(svc, bus.id)]).toEqual([2_200, 600, 3_100, 900]);
     const before = dailySummary(svc.snapshot, week(svc)).budget;
@@ -148,7 +148,7 @@ describe('每日結餘安排：今天餐費花 200，還有 100', () => {
     const input = { envelopeId: food.id, deposits: [{ toEnvelopeId: pc.id, amount: 50 }], moves: [{ toEnvelopeId: bus.id, amount: 20 }] };
     expect(planArrange(svc.snapshot, { ...input, date: svc.today() }).lines).toEqual([
       '存 50 元到「AI 電腦」（累積 50 元獎勵資格）',
-      '挪 20 元給交通（本週預算與分帳的錢一起移）',
+      '挪 20 元給交通（本週預算與用途的錢一起移）',
       '留 30 元繼續當餐費',
     ]);
     const busBudget = line(svc, bus.id).budget;

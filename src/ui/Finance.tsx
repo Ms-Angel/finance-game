@@ -5,12 +5,12 @@ import { SavingsTab } from './Goals';
 export type FinanceTab = 'budget' | 'accounts' | 'savings';
 
 const TABS: [FinanceTab, string][] = [
-  ['budget', '分帳預算'],
+  ['budget', '用途與預算'],
   ['accounts', '帳戶與卡費'],
   ['savings', '儲蓄撲滿'],
 ];
 
-/** 帳務：分帳預算｜帳戶與卡費｜儲蓄撲滿 三頁籤。 */
+/** 帳務：用途與預算｜帳戶與卡費｜儲蓄撲滿 三頁籤。 */
 export function Finance({ tab, onTab, onToast }: { tab: FinanceTab; onTab: (t: FinanceTab) => void; onToast: (m: string) => void }) {
   return (
     <>

@@ -5,7 +5,7 @@ import type { Account, InstallmentPlan, LedgerData } from '../core/types';
 import { cardReserve, makeReserveTopUp } from '../core/cardHolds';
 import { heldIn, withTransactions } from '../core/holds';
 import { isCashLike } from '../core/ledger';
-import { cardFeeLabel, HoldsChange, useHolds } from './AccountHolds';
+import { balanceLabel, cardFeeLabel, HoldsChange, useHolds } from './AccountHolds';
 import {
   ACCOUNT_ICON,
   AmountInput,
@@ -78,7 +78,7 @@ export function CardPanel({ card, onEdit }: { card: Account; onEdit: () => void 
           </ul>
         )}
         {st.payable > 0 && <PayCard cardId={card.id} />}
-        <p className="hint center">繳卡費只清償卡債，不會重複扣除各分帳預算。</p>
+        <p className="hint center">繳卡費只清償卡債，不會重複扣除各用途預算。</p>
       </div>
       {daysOpen && <CardDays card={card} onClose={() => setDaysOpen(false)} />}
     </div>
@@ -364,7 +364,8 @@ function PayCard({ cardId }: { cardId: string }) {
   }
   const fromBal = from ? (bal.account.get(from) ?? 0) : 0;
   const debt = st.debt;
-  const fromName = cashLike.find((a) => a.id === from)?.name ?? '';
+  const fromAcc = cashLike.find((a) => a.id === from);
+  const fromName = fromAcc?.name ?? '';
   const open = (m: 'billed' | 'early') => {
     setMode(m);
     setDate(today);
@@ -414,7 +415,7 @@ function PayCard({ cardId }: { cardId: string }) {
             這筆是「{kind}」：{fromName} → {card.name}
           </small>
           <div className="pay-line">
-            <span>{fromName}餘額</span>
+            <span>{fromAcc ? balanceLabel(fromAcc) : ''}</span>
             <span>
               ${fromBal.toLocaleString()} → <strong>${(fromBal - amt).toLocaleString()}</strong>
             </span>
@@ -451,9 +452,9 @@ function PayCard({ cardId }: { cardId: string }) {
       {over && <p className="error">{shortDate(date)} 最多可繳 ${max.toLocaleString()}</p>}
       {short > 0 && !over && (
         <label>
-          <span className="field-label">準備只有 ${reserve.toLocaleString()}，缺口 ${short.toLocaleString()} 從哪裡補</span>
+          <span className="field-label">已留作卡費只有 ${reserve.toLocaleString()}，缺口 ${short.toLocaleString()} 從哪裡補</span>
           <select value={cover} onChange={(e) => setCover(e.target.value)}>
-            <option value={UNASSIGNED}>未分配（{bal.unassigned.toLocaleString()}）</option>
+            <option value={UNASSIGNED}>待安排合計（{bal.unassigned.toLocaleString()}）</option>
             {envs.map((e) => (
               <option key={e.id} value={e.id}>
                 {e.name}（{(bal.envelope.get(e.id) ?? 0).toLocaleString()}）

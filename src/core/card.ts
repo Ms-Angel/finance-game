@@ -96,7 +96,7 @@ export function makeInstallmentPurchase(
   const days = cardDays(card);
   if (!days) throw new FinanceError(`請先設定「${card.name}」的結帳日`);
   const env = data.envelopes.find((e) => e.id === p.envelopeId);
-  if (!env || env.archivedAt || env.kind === 'card_reserve') throw new FinanceError('請選擇用途分帳');
+  if (!env || env.archivedAt || env.kind === 'card_reserve') throw new FinanceError('請選擇用途');
   reserveEnvelopeFor(data, card.id);
   if (!isDateString(base.date)) throw new FinanceError('日期格式錯誤');
   const tx: Transaction = {
@@ -274,7 +274,7 @@ export function makeRefund(
   const a = data.accounts.find((x) => x.id === p.accountId && !x.archivedAt);
   if (!a) throw new FinanceError('找不到帳戶');
   const env = p.envelopeId ? data.envelopes.find((e) => e.id === p.envelopeId && !e.archivedAt) : undefined;
-  if (p.envelopeId && (!env || env.kind === 'card_reserve')) throw new FinanceError('請選擇用途分帳');
+  if (p.envelopeId && (!env || env.kind === 'card_reserve')) throw new FinanceError('請選擇用途');
   const postings: Posting[] = [{ accountId: a.id, amount: p.amount }];
   if (isCashLike(a)) {
     if (env) postings.push({ envelopeId: env.id, amount: p.amount });
@@ -433,13 +433,13 @@ export function makeCardPaymentCovered(
     { envelopeId: reserve.id, amount: -(p.amount - short) },
   ];
   if (short) {
-    if (!p.coverFrom) throw new FinanceError(`待繳卡費準備只有 ${reserveBal} 元，缺口 ${short} 元，請選擇從哪裡補`);
+    if (!p.coverFrom) throw new FinanceError(`已留作卡費只有 ${reserveBal} 元，缺口 ${short} 元，請選擇從哪裡補`);
     if (p.coverFrom === 'unassigned') {
       // 未分配 ＝ 現金 − 分帳；銀行減少 x、準備只減少 x − 缺口，未分配自然減少缺口。
-      if (bal.unassigned < short) throw new FinanceError(`未分配只有 ${bal.unassigned} 元`);
+      if (bal.unassigned < short) throw new FinanceError(`待安排合計只有 ${bal.unassigned} 元`);
     } else {
       const env = data.envelopes.find((e) => e.id === p.coverFrom && !e.archivedAt);
-      if (!env || env.kind === 'card_reserve') throw new FinanceError('請選擇補足缺口的分帳');
+      if (!env || env.kind === 'card_reserve') throw new FinanceError('請選擇補足缺口的用途');
       const avail = bal.envelope.get(env.id) ?? 0;
       if (avail < short) throw new FinanceError(`「${env.name}」可動用只有 ${avail} 元`);
       postings.push({ envelopeId: env.id, amount: -short });

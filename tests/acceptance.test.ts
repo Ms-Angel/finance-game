@@ -92,7 +92,7 @@ describe('F03 結餘轉無目的撲滿', () => {
     const svc = await newLedger();
     await svc.addAccount({ name: '現金', kind: 'cash', openingBalance: 50 });
     const piggy = await svc.addEnvelope({ name: '撲滿', kind: 'piggy' });
-    await expect(svc.allocate({ toEnvelopeId: piggy.id, amount: 100 })).rejects.toThrow(/未分配/);
+    await expect(svc.allocate({ toEnvelopeId: piggy.id, amount: 100 })).rejects.toThrow(/待安排合計/);
   });
 });
 

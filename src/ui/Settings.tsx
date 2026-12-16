@@ -291,12 +291,12 @@ function ImportCard() {
 function PreviewTable({ incoming, current }: { incoming: LedgerSummary; current: LedgerSummary }) {
   const rows: [string, string, string][] = [
     ['帳戶', `${incoming.accounts} 個`, `${current.accounts} 個`],
-    ['分帳', `${incoming.envelopes} 個`, `${current.envelopes} 個`],
+    ['用途', `${incoming.envelopes} 個`, `${current.envelopes} 個`],
     ['記帳紀錄', `${incoming.transactions} 筆`, `${current.transactions} 筆`],
     ['儲蓄撲滿', `${incoming.savings} 個`, `${current.savings} 個`],
     ['週結算', `${incoming.settlements} 週`, `${current.settlements} 週`],
-    ['現金與銀行', formatMoney(incoming.cashTotal), formatMoney(current.cashTotal)],
-    ['未分配', formatMoney(incoming.unassigned), formatMoney(current.unassigned)],
+    ['現金與銀行合計', formatMoney(incoming.cashTotal), formatMoney(current.cashTotal)],
+    ['待安排合計', formatMoney(incoming.unassigned), formatMoney(current.unassigned)],
     ['信用卡欠款', formatMoney(incoming.cardDebt), formatMoney(current.cardDebt)],
     [
       '最新一筆',

@@ -36,7 +36,7 @@ export function makeGoal(
   envelope: Envelope,
   p: { id: string; now: string; target: number; stages: number[]; deadline?: string },
 ): SavingGoal {
-  if (envelope.kind !== 'goal') throw new FinanceError('儲蓄目標要掛在目標分帳上');
+  if (envelope.kind !== 'goal') throw new FinanceError('儲蓄目標要掛在目標用途上');
   assertPositiveInt(p.target, '目標金額');
   const s = p.stages;
   if (!s.length || s.some((v, i) => !Number.isSafeInteger(v) || v <= 0 || (i > 0 && v <= s[i - 1])))

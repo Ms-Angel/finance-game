@@ -1835,3 +1835,12 @@ button.primary.card-pay {
   color: inherit;
   padding: 4px 0;
 }
+
+/* 第 2 批：首頁主卡下方的說明 */
+.hero-hint {
+  display: block;
+  margin: 2px 0 6px;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  text-align: left;
+}

@@ -21,7 +21,7 @@ export function savingTargets(data: LedgerData) {
     .sort((a, b) => Number(goalEnv.has(b.id)) - Number(goalEnv.has(a.id)) || a.order - b.order);
 }
 
-const nameOf = (data: LedgerData, id?: string) => (id ? (data.envelopes.find((e) => e.id === id)?.name ?? '?') : '未分配');
+const nameOf = (data: LedgerData, id?: string) => (id ? (data.envelopes.find((e) => e.id === id)?.name ?? '?') : '待安排');
 
 /** 「餐飲 150 元＋交通 50 元 → 旅行基金 200 元」 */
 export function sourceText(data: LedgerData, sources: { envelopeId?: string; amount: number }[], to: string, amount: number) {
@@ -114,7 +114,7 @@ export function DepositPanel({ settlement, onFinish }: { settlement: WeekSettlem
               從本週預算結餘
             </Chip>
             <Chip active={mode === 'unassigned'} onClick={() => setMode('unassigned')}>
-              從未分配存
+              從待安排存
             </Chip>
           </div>
           {preview.text && (
@@ -254,7 +254,7 @@ export function SurplusEditSheet({ tx, onClose, onDone }: { tx: Transaction; onC
         </button>
       ) : (
         <div className="confirm-box">
-          <p>刪除後錢回到原本的用途分帳，這週可存額與獎勵資格也一起收回。</p>
+          <p>刪除後錢回到原本的用途，這週可存額與獎勵資格也一起收回。</p>
           <div className="row">
             <button className="secondary" onClick={() => setConfirm(false)}>
               取消

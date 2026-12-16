@@ -111,15 +111,15 @@ export function AdjustSheet({ envelope, onClose, onToast }: { envelope: Envelope
         </Chip>
         {others.length > 0 && (
           <Chip active={kind === 'envelope'} onClick={() => setKind('envelope')}>
-            {up ? '其他分帳' : '給其他分帳'}
+            {up ? '其他用途' : '給其他用途'}
           </Chip>
         )}
         <Chip active={kind === 'unassigned'} onClick={() => setKind('unassigned')}>
-          {up ? '未分配' : '還給未分配'}
+          {up ? '待安排合計' : '還給待安排'}
         </Chip>
       </div>
       {kind === 'envelope' && (
-        <select value={other} onChange={(e) => setOther(e.target.value)} aria-label="來源分帳">
+        <select value={other} onChange={(e) => setOther(e.target.value)} aria-label="來源用途">
           {others.map((l) => (
             <option key={l.envelope.id} value={l.envelope.id}>
               {l.envelope.name}（本週剩 {l.remaining.toLocaleString()}）
@@ -130,7 +130,7 @@ export function AdjustSheet({ envelope, onClose, onToast }: { envelope: Envelope
       {plan && typeof plan !== 'string' && (
         <div className="source-line" role="status">
           <strong>{plan.from}</strong>
-          <small className="muted">會受影響的日期與分帳</small>
+          <small className="muted">會受影響的日期與用途</small>
           <ul className="impact-list">
             {plan.impacts.map((t) => (
               <li key={t}>{t}</li>
@@ -219,7 +219,7 @@ export function ArrangeSheet({
       {rows.map((r, i) => (
         <div key={i} className="arrange-row">
           <span className="arrange-label">{r.type === 'deposit' ? '存到' : '挪給'}</span>
-          <select value={r.to} onChange={(e) => set(i, { to: e.target.value })} aria-label={r.type === 'deposit' ? '存到哪個撲滿' : '挪給哪個分帳'}>
+          <select value={r.to} onChange={(e) => set(i, { to: e.target.value })} aria-label={r.type === 'deposit' ? '存到哪個撲滿' : '挪給哪個用途'}>
             {(r.type === 'deposit' ? targets : spend).map((e) => (
               <option key={e.id} value={e.id}>
                 {envIcon(e)} {e.name}
@@ -238,7 +238,7 @@ export function ArrangeSheet({
         )}
         {spend.length > 0 && (
           <button className="link small" onClick={() => setRows([...rows, { type: 'move', to: spend[0].id, amount: '' }])}>
-            ＋ 再挪一個分帳
+            ＋ 再挪一個用途
           </button>
         )}
       </div>
@@ -303,7 +303,7 @@ export function BillCards({ onToast }: { onToast: (m: string) => void }) {
               <span className={`budget-left ${paid ? 'paid' : ''}`}>{paid ? '本期已扣' : '本期未扣'}</span>
             </div>
             <p className="month-line small">
-              本期已扣 <Money value={b.spent} /> / <Money value={b.rule.amount} />・分帳內有 <Money value={b.money} />
+              本期已扣 <Money value={b.spent} /> / <Money value={b.rule.amount} />・用途裡有 <Money value={b.money} />
               ・不算進每週可用
             </p>
             {b.pending > 0 && (
@@ -316,7 +316,7 @@ export function BillCards({ onToast }: { onToast: (m: string) => void }) {
                   })
                 }
               >
-                從未分配預留 ${b.pending.toLocaleString()}
+                從待安排預留 ${b.pending.toLocaleString()}
               </button>
             )}
           </section>
@@ -367,7 +367,7 @@ export function YearlyCards({ onToast }: { onToast: (m: string) => void }) {
                 onToast(`${st.envelope.name}已預留 $${st.pending.toLocaleString()}`);
               })}
             >
-              從未分配預留 ${st.pending.toLocaleString()}
+              從待安排預留 ${st.pending.toLocaleString()}
             </button>
           )}
           {st.chargeDue && (

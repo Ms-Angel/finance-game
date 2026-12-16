@@ -21,7 +21,7 @@ export interface TxView {
 export function describeTx(data: LedgerData, tx: Transaction): TxView {
   const acc = (id?: string) => data.accounts.find((a) => a.id === id)?.name ?? '?';
   const envOf = (id?: string) => data.envelopes.find((e) => e.id === id);
-  const envName = (id?: string) => envOf(id)?.name ?? '未分配';
+  const envName = (id?: string) => envOf(id)?.name ?? '待安排';
   const isCard = (id?: string) => data.accounts.find((a) => a.id === id)?.kind === 'credit_card';
   const accP = tx.postings.filter((p) => p.accountId);
   const envP = tx.postings.filter((p) => p.envelopeId);
@@ -41,7 +41,7 @@ export function describeTx(data: LedgerData, tx: Transaction): TxView {
       };
     }
     case 'income':
-      return { icon: '💰', tone: 'green', title: memo || '收入', sub: `${acc(accP[0]?.accountId)}・待分配`, amount: Math.abs(accP[0]?.amount ?? 0), signed: true };
+      return { icon: '💰', tone: 'green', title: memo || '收入', sub: `${acc(accP[0]?.accountId)}・待安排`, amount: Math.abs(accP[0]?.amount ?? 0), signed: true };
     case 'refund': {
       const e = envP.find((p) => p.amount > 0)?.envelopeId;
       return { icon: '↩️', tone: 'green', title: memo || '退款', sub: `${acc(accP[0]?.accountId)}・還回${envName(e)}`, amount: Math.abs(accP[0]?.amount ?? 0), signed: true };

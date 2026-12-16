@@ -86,7 +86,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
   }, []);
 
   const account = accounts.find((a) => a.id === accountId);
-  const envName = spendEnvs.find((e) => e.id === envelopeId)?.name ?? '未分配';
+  const envName = spendEnvs.find((e) => e.id === envelopeId)?.name ?? '待安排';
   const amt = parseAmount(amount);
   const n = Number.parseInt(count, 10) || 0;
   const isInstallment = mode === 'expense' && installments && account?.kind === 'credit_card';
@@ -104,7 +104,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
     const ok = await run(async () => {
       if (!accountId) throw new Error('請選擇帳戶');
       if (mode === 'expense' && isInstallment) {
-        if (!envelopeId) throw new Error('分期消費請選擇用途分帳');
+        if (!envelopeId) throw new Error('分期消費請選擇用途');
         await svc.installmentPurchase({ cardAccountId: accountId, envelopeId, total: amt, count: n, date, memo: memoOrUndef });
         localStorage.setItem(LAST_ACCOUNT_KEY, accountId);
       } else if (mode === 'expense') {
@@ -163,7 +163,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
 
       {(mode === 'expense' || mode === 'refund') && (
         <>
-          <div className="field-label">{mode === 'refund' ? '退回哪個日常預算' : '花在哪個日常預算（支出只列消費分帳）'}</div>
+          <div className="field-label">{mode === 'refund' ? '退回哪個日常預算' : '花在哪個日常預算（支出只列日常用途）'}</div>
           <div className="chips">
             {spendEnvs.map((e) => (
               <Chip key={e.id} active={envelopeId === e.id} onClick={() => setEnvelopeId(e.id)}>
@@ -179,7 +179,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
               </Chip>
             ))}
             <Chip active={!envelopeId} onClick={() => setEnvelopeId(undefined)}>
-              未分配 <Money value={bal.unassigned} className="chip-num" />
+              待安排合計 <Money value={bal.unassigned} className="chip-num" />
             </Chip>
           </div>
         </>

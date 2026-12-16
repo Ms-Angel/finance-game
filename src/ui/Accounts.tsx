@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { openingBalanceOf } from '../core/edit';
 import { CardPanel } from './Cards';
-import { AccountDetail, UnheldCard, useHolds } from './AccountHolds';
+import { AccountDetail, balanceWord, UnheldCard, useHolds } from './AccountHolds';
 import type { AccountKind } from '../core/types';
 import {
   ACCOUNT_ICON,
@@ -47,7 +47,7 @@ export function Accounts() {
 
       <section className="card total-card">
         <span className="grow">
-          <strong>實體帳戶總餘額</strong>
+          <strong>現金與銀行合計</strong>
           <small className="muted">{cashLike.map((a) => `${a.name} ${(bal.account.get(a.id) ?? 0).toLocaleString()}`).join("・") || "尚未新增帳戶"}</small>
         </span>
         <Money value={bal.cashTotal} className="hero-num green" />
@@ -82,7 +82,7 @@ export function Accounts() {
           ))}
           {cashLike.length > 0 && (
             <li className="total">
-              <span>合計</span>
+              <span>現金與銀行合計</span>
               <Money value={bal.cashTotal} />
             </li>
           )}
@@ -122,7 +122,7 @@ function EditAccount({ accountId, onClose, onDone }: { accountId: string; onClos
       <span className="field-label">{isCard ? '期初欠款' : '期初餘額'}</span>
       <AmountInput value={opening} onChange={setOpening} />
       <p className="hint">
-        只更正期初金額，之後的收支紀錄都會保留。{isCard ? '目前欠款' : '目前餘額'}會從 ${current.toLocaleString()} 變成{' '}
+        只更正期初金額，之後的收支紀錄都會保留。{isCard ? '目前卡債' : `目前${balanceWord(account)}`}會從 ${current.toLocaleString()} 變成{' '}
         <strong>${preview.toLocaleString()}</strong>。
       </p>
       <ErrorText error={error} />
@@ -168,10 +168,10 @@ function AddAccount() {
         ))}
       </div>
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="名稱，例如：薪轉帳戶" />
-      <span className="field-label">{kind === 'credit_card' ? '目前已刷未繳金額（可留空）' : '目前餘額'}</span>
+      <span className="field-label">{kind === 'credit_card' ? '目前已刷未繳金額（可留空）' : `目前${balanceWord({ kind })}`}</span>
       <AmountInput value={opening} onChange={setOpening} />
       {kind === 'credit_card' && (
-        <p className="hint">已有的卡費會從「未分配」移入這張卡的待繳卡費準備，避免把要繳的錢當成可花的錢。</p>
+        <p className="hint">已刷的金額會從「待安排」移到「已留作這張卡的卡費」，避免把要繳的錢當成還能用的預算。</p>
       )}
       <ErrorText error={error} />
       <div className="row">

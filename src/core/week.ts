@@ -142,7 +142,7 @@ export function makeBudgetRule(
   if (p.mode === 'yearly' && (!p.chargeDate || !isDateString(p.chargeDate))) throw new FinanceError('請設定扣款日');
   assertInt(p.amount, '預算');
   if (p.amount < 0) throw new FinanceError('預算不能為負');
-  if (envelope.kind !== 'spending') throw new FinanceError('只有用途分帳可以設定每週預算');
+  if (envelope.kind !== 'spending') throw new FinanceError('只有用途可以設定每週預算');
   if (!isDateString(p.effectiveFrom)) throw new FinanceError('日期格式錯誤');
   const rule: BudgetRule = { id: p.id, envelopeId: envelope.id, mode: p.mode, amount: p.amount, effectiveFrom: p.effectiveFrom, createdAt: p.now };
   if (p.mode === 'monthly') {
