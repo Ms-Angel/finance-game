@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { RestoreStage } from '../app/ledgerService';
+import type { RestoreReport } from '../core/restoreCheck';
 import { backupFileName, inspectBackup, type ImportCheck, type LedgerSummary } from '../core/backup';
 import { formatMoney } from '../core/money';
 import { requestPersistentStorage, type PersistStatus } from '../storage/dexieRepository';
@@ -143,7 +145,8 @@ function ExportCard() {
           run(async () => {
             const backup = await svc.exportBackup();
             const name = backupFileName(new Date());
-            const file = new File([JSON.stringify(backup, null, 2)], name, { type: 'application/json' });
+            // 不縮排：十年帳本約小三成五；校驗碼只看內容，舊版縮排備份照樣能還原
+            const file = new File([JSON.stringify(backup)], name, { type: 'application/json' });
             if (navigator.canShare?.({ files: [file] })) {
               try {
                 await navigator.share({ files: [file], title: name });
@@ -178,27 +181,61 @@ function ImportCard() {
   const svc = useService();
   const data = useLedger();
   const profile = useProfile();
-  const { error, busy, run, setError } = useAction();
+  const { error, run, setError } = useAction();
   const [check, setCheck] = useState<ImportCheck | null>(null);
   const [fileName, setFileName] = useState('');
-  const [done, setDone] = useState(false);
+  const [checking, setChecking] = useState(false);
+  /** 還原進行到哪一步；null＝沒有在還原 */
+  const [stage, setStage] = useState<RestoreStage | 'start' | null>(null);
+  const [report, setReport] = useState<RestoreReport | null>(null);
+  // 同一次點擊在畫面更新前連按，也只會送出一次
+  const sending = useRef(false);
+  const restoring = stage !== null;
 
   async function onFile(f: File | undefined) {
-    setDone(false);
+    setReport(null);
     setCheck(null);
     setError(null);
     if (!f) return;
     setFileName(f.name);
-    setCheck(await inspectBackup(await f.text(), data, profile));
+    setChecking(true);
+    try {
+      setCheck(await inspectBackup(await f.text(), data, profile));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function onRestore() {
+    if (!check?.ok || sending.current) return;
+    sending.current = true;
+    setStage('start');
+    let result: RestoreReport | null = null;
+    const ok = await run(async () => {
+      // 先讓畫面顯示「還原中」，再開始大量寫入
+      await new Promise((r) => setTimeout(r, 0));
+      result = await svc.restore(check.backup, setStage);
+    });
+    sending.current = false;
+    setStage(null);
+    if (ok && result) {
+      setCheck(null);
+      setReport(result);
+    }
   }
 
   return (
     <Card title="從備份還原">
-      <label className="file-btn">
+      <label className={`file-btn ${checking || restoring ? 'disabled' : ''}`} aria-disabled={checking || restoring}>
         📥 選擇備份檔
-        <input type="file" accept="application/json,.json" onChange={(e) => onFile(e.target.files?.[0])} hidden />
+        <input type="file" accept="application/json,.json" disabled={checking || restoring} onChange={(e) => onFile(e.target.files?.[0])} hidden />
       </label>
-      {done && <p className="ok">還原完成，餘額已依備份重新計算。</p>}
+      {checking && (
+        <p className="muted small" role="status">
+          正在檢查備份檔（格式、校驗碼、帳目是否平衡）…
+        </p>
+      )}
+      {report && <RestoreResult report={report} />}
 
       {check && !check.ok && (
         <div className="error-box">
@@ -233,23 +270,18 @@ function ImportCard() {
           ))}
           <p className="warning">確認還原後，將以備份檔<strong>取代</strong>目前本機的所有帳務資料。</p>
           <ErrorText error={error} />
-          <div className="row">
-            <button className="secondary" onClick={() => setCheck(null)}>
-              取消
-            </button>
-            <button
-              className="danger-btn"
-              disabled={busy}
-              onClick={async () => {
-                if (check.ok && (await run(() => svc.restore(check.backup)))) {
-                  setCheck(null);
-                  setDone(true);
-                }
-              }}
-            >
-              確認還原並覆蓋本機
-            </button>
-          </div>
+          {restoring ? (
+            <RestoreProgress stage={stage} />
+          ) : (
+            <div className="row">
+              <button className="secondary" onClick={() => setCheck(null)}>
+                取消
+              </button>
+              <button className="danger-btn" onClick={onRestore}>
+                確認還原並覆蓋本機
+              </button>
+            </div>
+          )}
         </div>
       )}
     </Card>
@@ -291,6 +323,76 @@ function PreviewTable({ incoming, current }: { incoming: LedgerSummary; current:
         ))}
       </tbody>
     </table>
+  );
+}
+
+const STAGES: { id: RestoreStage; label: string }[] = [
+  { id: 'write', label: '寫入本機（整本帳一次寫入，中途失敗不會留下一半）' },
+  { id: 'upgrade', label: '整理舊版資料' },
+  { id: 'verify', label: '重新讀出，逐項核對' },
+];
+
+/** 還原進度：寫入大量資料時無法可靠估百分比，所以顯示實際進行到哪一步。 */
+function RestoreProgress({ stage }: { stage: RestoreStage | 'start' | null }) {
+  const at = STAGES.findIndex((s) => s.id === stage);
+  return (
+    <div className="restore-progress" role="status" aria-live="polite">
+      <strong>還原中，請不要關閉 App</strong>
+      <ol>
+        <li className="done">✓ 檢查備份檔</li>
+        {STAGES.map((s, i) => (
+          <li key={s.id} className={i < at ? 'done' : i === at || (at < 0 && i === 0) ? 'now' : 'todo'}>
+            {i < at ? '✓' : i === at || (at < 0 && i === 0) ? '⏳' : '○'} {s.label}
+          </li>
+        ))}
+      </ol>
+      <small className="muted">資料多的時候（例如十年）可能要十幾秒。</small>
+    </div>
+  );
+}
+
+/** 還原後核對：本機重新讀出的數字和備份檔逐項比對。 */
+function RestoreResult({ report }: { report: RestoreReport }) {
+  const diffCount = report.groups.reduce((s, g) => s + g.diffs.length, 0);
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <div className={`restore-result ${report.ok ? 'ok-box' : 'error-box'}`} role="status">
+      <strong>{report.ok ? '還原完成，全部與備份相符' : `還原完成，但有 ${diffCount} 項和備份不同`}</strong>
+      <ul className="restore-groups">
+        {report.groups.map((g) => (
+          <li key={g.group}>
+            <button className="restore-group" onClick={() => setOpen(open === g.group ? null : g.group)} aria-expanded={open === g.group}>
+              <span>{g.diffs.length ? '⚠' : '✓'} {g.group}</span>
+              <span className="muted small">
+                {g.diffs.length ? `${g.diffs.length} 項不同` : `${g.count} 項相符`} {open === g.group ? '▴' : '▾'}
+              </span>
+            </button>
+            {g.diffs.length > 0 && (
+              <ul className="restore-diffs">
+                {g.diffs.map((d) => (
+                  <li key={d.label}>
+                    {d.label}：備份 {d.expected}，本機 {d.actual}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {open === g.group && (
+              <ul className="restore-facts">
+                {report.facts
+                  .filter((f) => f.group === g.group)
+                  .map((f) => (
+                    <li key={f.key}>
+                      <span>{f.label}</span>
+                      <span className="num">{f.value}</span>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!report.ok && <p className="small">請先不要再記帳，保留這份備份檔，並把這個畫面截圖回報。</p>}
+    </div>
   );
 }
 

@@ -1,4 +1,8 @@
 import { createBackup, type BackupFile } from '../core/backup';
+import { compareFacts, restoreFacts, type RestoreReport } from '../core/restoreCheck';
+
+/** 還原的階段：寫入本機 → 整理舊資料 → 重新讀出核對（檢查備份檔在選檔時已完成）。 */
+export type RestoreStage = 'write' | 'upgrade' | 'verify';
 import {
   dueInstallmentBills,
   makeCardPaymentCovered,
@@ -89,6 +93,8 @@ export class LedgerService {
   private listeners = new Set<Listener>();
   /** 寫入排隊：會互相影響可用額度的動作一筆一筆執行，每筆都用最新資料重新檢查。 */
   private queue: Promise<unknown> = Promise.resolve();
+  /** 還原進行中：重按或重送不會再寫一次 */
+  private restoring = false;
 
   constructor(
     private repo: LedgerRepository,
@@ -651,14 +657,30 @@ export class LedgerService {
   }
 
   /** 以已通過 inspectBackup 檢查的備份整份取代本機資料。 */
-  async restore(backup: BackupFile) {
-    // 備份有角色資料就一起取代；舊版備份（或從未建立角色）則保留本機角色。
-    const profile = backup.profile ? backup.profile : undefined;
-    await this.repo.replaceAll(backup.data, profile);
-    this.data = withDefaults(structuredClone(backup.data));
-    if (profile) this.profile = structuredClone(profile);
-    await this.migrateHolds();
-    this.notify();
+  async restore(backup: BackupFile, onStage: (stage: RestoreStage) => void = () => {}): Promise<RestoreReport> {
+    if (this.restoring) throw new FinanceError('還原正在進行中，請稍候');
+    this.restoring = true;
+    try {
+      // 備份有角色資料就一起取代；舊版備份（或從未建立角色）則保留本機角色。
+      const profile = backup.profile ? backup.profile : undefined;
+      const expectedProfile = profile ?? this.profile;
+      const expected = restoreFacts(withDefaults(backup.data), expectedProfile);
+      onStage('write');
+      await this.repo.replaceAll(backup.data, profile);
+      this.data = withDefaults(structuredClone(backup.data));
+      if (profile) this.profile = structuredClone(profile);
+      onStage('upgrade');
+      await this.migrateHolds();
+      // 核對：從本機儲存重新讀出，不用記憶體裡的副本，確認真的寫進去了
+      onStage('verify');
+      const stored = await this.repo.load();
+      const storedProfile = await this.repo.loadProfile();
+      const report = compareFacts(expected, stored ? restoreFacts(withDefaults(stored), storedProfile) : []);
+      this.notify();
+      return report;
+    } finally {
+      this.restoring = false;
+    }
   }
 }
 

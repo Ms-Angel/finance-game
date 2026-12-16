@@ -1711,3 +1711,127 @@ button.primary.card-pay {
   padding: 24px 8px;
   line-height: 1.7;
 }
+
+/* 還原進度與還原後核對 */
+.file-btn.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.restore-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fdf3e1;
+}
+.restore-progress ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.restore-progress .now {
+  font-weight: 700;
+}
+.restore-progress .todo {
+  color: var(--color-muted, #8a7f74);
+}
+.restore-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ok-box {
+  border: 1px solid var(--color-positive);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #eef7ef;
+}
+.restore-groups,
+.restore-diffs,
+.restore-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.restore-group {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: none;
+  background: none;
+  padding: 8px 0;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.restore-diffs li {
+  color: var(--color-primary);
+  padding: 2px 0 2px 20px;
+  font-size: 0.9rem;
+}
+.restore-facts li {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0 3px 20px;
+  font-size: 0.9rem;
+}
+
+/* 明細逐層查看：全部年份 › 年 › 月 › 週 › 日 */
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.95rem;
+}
+.crumbs .link {
+  padding: 6px 4px;
+}
+.crumbs strong {
+  padding: 6px 4px;
+}
+.crumb-sep {
+  color: var(--color-muted, #8a7f74);
+  padding: 0 2px;
+}
+.period-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+.period-list li + li {
+  border-top: 1px solid var(--color-border);
+}
+.period-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 14px;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.period-name {
+  font-weight: 700;
+  min-width: 96px;
+}
+.period-nums {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.day-link {
+  font-weight: 600;
+  color: inherit;
+  padding: 4px 0;
+}
