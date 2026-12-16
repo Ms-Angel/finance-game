@@ -1696,3 +1696,18 @@ button.primary.card-pay {
   font-size: 1.15rem;
   font-weight: 700;
 }
+
+/* 明細搜尋範圍（多年帳本）：本月／全部期間 */
+.scope-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.scope-label {
+  padding: 8px 14px;
+}
+.scope-hint {
+  padding: 24px 8px;
+  line-height: 1.7;
+}

@@ -5,13 +5,13 @@
 import { weeklyToDailyAmounts } from './budget';
 import { addDays, diffDays, maxDate, monthDay, weekday, ym } from './dates';
 import { activeTransactions } from './ledger';
+import { txIndex } from './txIndex';
 import { assertInt, FinanceError, isDateString } from './money';
 import type {
   BudgetRule,
   Envelope,
   LedgerData,
   SettlementLine,
-  Transaction,
   WeekConfig,
   WeekSettlement,
 } from './types';
@@ -212,25 +212,18 @@ export const movesOf = (data: LedgerData) => activeTransactions(data.transaction
 
 /** 某分帳在期間內的預算增減合計。 */
 export function movesIn(data: LedgerData, envelopeId: string, start: string, end: string): number {
-  return movesOf(data)
-    .filter((m) => m.envelopeId === envelopeId && m.date >= start && m.date <= end)
-    .reduce((s, m) => s + m.delta, 0);
+  return txIndex(data.transactions).moves(envelopeId, start, end);
 }
 
 
 // ───────────────────────── 已用與週摘要 ─────────────────────────
 
-/** 會占用用途預算的交易：一般支出、分期入帳、退款（負的占用）。 */
-const SPEND_KINDS = new Set<Transaction['kind']>(['expense', 'installment_bill', 'refund']);
-
-/** 某用途分帳在期間內實際占用的預算（退款會扣回）。 */
+/**
+ * 某用途分帳在期間內實際占用的預算（一般支出、分期入帳；退款會扣回）。
+ * 用交易索引取區間合計，多年帳本也不必逐筆掃。
+ */
 export function spentIn(data: Pick<LedgerData, 'transactions'>, envelopeId: string, start: string, end: string): number {
-  let spent = 0;
-  for (const tx of activeTransactions(data.transactions)) {
-    if (!SPEND_KINDS.has(tx.kind) || tx.date < start || tx.date > end) continue;
-    for (const p of tx.postings) if (p.envelopeId === envelopeId) spent -= p.amount;
-  }
-  return spent;
+  return txIndex(data.transactions).spent(envelopeId, start, end);
 }
 
 export interface BudgetLine {

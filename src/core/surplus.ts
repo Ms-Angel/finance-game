@@ -10,6 +10,7 @@
  *   所以一次存完和分次存，得到的點數相同。
  */
 import { activeTransactions, computeBalances, type TxBase } from './ledger';
+import { txIndex } from './txIndex';
 import { assertPositiveInt, FinanceError, isDateString } from './money';
 import type { LedgerData, Posting, Transaction, WeekSettlement } from './types';
 
@@ -49,8 +50,7 @@ export function readDeposit(tx: Transaction): DepositInfo {
 
 /** 某結算週仍有效的結餘存入。 */
 export function depositsOf(data: LedgerData, s: WeekSettlement): Transaction[] {
-  const ref = surplusRef(s);
-  return activeTransactions(data.transactions).filter((t) => t.ref === ref);
+  return txIndex(data.transactions).byRef(surplusRef(s));
 }
 
 /** 結算週的結餘（含超支抵減，最低 0）。 */
@@ -228,9 +228,7 @@ export const TEST_PRICING: PointPricing = { version: 'test-1', points: (a) => Ma
 
 /** 每日結餘存入（ref＝'daily:<日期>'）：在這週裡存的，算這週的獎勵資格。 */
 export function dailyDepositedIn(data: LedgerData, start: string, end: string): number {
-  return activeTransactions(data.transactions)
-    .filter((t) => t.kind === 'allocate' && t.ref?.startsWith('daily:') && t.date >= start && t.date <= end)
-    .reduce((sum, t) => sum + readDeposit(t).amount, 0);
+  return txIndex(data.transactions).dailyDeposited(start, end);
 }
 
 export interface WeekEligibility {
