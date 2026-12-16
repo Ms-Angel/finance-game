@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { COMPANION_LABEL, companionPrefs } from '../game/companion';
 import { DEFAULT_APPEARANCE } from '../game/catalog';
 import type { CompanionKind } from '../game/types';
@@ -13,26 +12,12 @@ export function useCompanion() {
 /**
  * 角色陪伴的一句話＋小動畫。這類提示關閉時整個不顯示；
  * 必要資訊（金額、進度、缺口）由呼叫的畫面另外顯示，不放在這裡。
- * 這類提示第一次出現時附「關閉這類提示」。
+ * 提示本身不放關閉鈕（Wind 12/17）：開關只在「設定 → 角色陪伴」，
+ * 由第 3 批新手引導告訴使用者可以在設定關閉。
  */
 export function CompanionBubble({ kind, text }: { kind: CompanionKind; text: string }) {
-  const svc = useService();
   const profile = useProfile();
   const prefs = companionPrefs(profile);
-  // 只在這次出現時判斷是不是第一次，標記已看過後按鈕仍留在這一則上
-  const [first] = useState(() => !prefs.seen[kind]);
-  const [closed, setClosed] = useState(false);
-  useEffect(() => {
-    if (prefs[kind] && first) void svc.markCompanionSeen(kind);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  if (closed)
-    return (
-      <p className="companion-off small muted" role="status">
-        已關閉這類提示，可在「設定 → 角色陪伴」重新開啟。
-      </p>
-    );
   if (!prefs[kind]) return null;
   return (
     <div className={`companion companion-${kind}`} role="note" aria-label={kind === 'celebrate' ? '角色慶祝' : '角色鼓勵'}>
@@ -48,17 +33,6 @@ export function CompanionBubble({ kind, text }: { kind: CompanionKind; text: str
       </span>
       <span className="companion-text">
         <span>{text}</span>
-        {first && (
-          <button
-            className="link small companion-close"
-            onClick={async () => {
-              await svc.setCompanion(kind, false);
-              setClosed(true);
-            }}
-          >
-            關閉這類提示
-          </button>
-        )}
       </span>
     </div>
   );

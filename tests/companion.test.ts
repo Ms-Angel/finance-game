@@ -24,10 +24,10 @@ async function fresh(name = `companion-${crypto.randomUUID()}`) {
 }
 
 describe('角色陪伴開關', () => {
-  it('沒有設定過：慶祝與安慰都開啟，也還沒出現過第一次', async () => {
+  it('沒有設定過：慶祝與安慰都開啟', async () => {
     const { svc } = await fresh();
     expect(svc.profileSnapshot?.companion).toBeUndefined();
-    expect(companionPrefs(svc.profileSnapshot)).toEqual({ celebrate: true, comfort: true, seen: {} });
+    expect(companionPrefs(svc.profileSnapshot)).toEqual({ celebrate: true, comfort: true});
     expect(companionSummary(svc.profileSnapshot)).toBe('慶祝 開／安慰 開');
   });
 
@@ -45,10 +45,8 @@ describe('角色陪伴開關', () => {
     expect(companionSummary(again.profileSnapshot)).toBe('慶祝 開／安慰 關');
   });
 
-  it('第一次出現後記為已看過；可以從設定重新開啟', async () => {
+  it('在設定關閉後可以再重新開啟', async () => {
     const { svc } = await fresh();
-    await svc.markCompanionSeen('celebrate');
-    expect(companionPrefs(svc.profileSnapshot).seen).toEqual({ celebrate: true });
     await svc.setCompanion('celebrate', false);
     await svc.setCompanion('celebrate', true);
     expect(companionPrefs(svc.profileSnapshot)).toMatchObject({ celebrate: true, comfort: true });
@@ -59,7 +57,7 @@ describe('角色陪伴開關', () => {
     const p = svc.profileSnapshot!;
     expect(validateProfile(p)).toEqual([]);
     expect(validateProfile({ ...p, companion: { celebrate: 'yes', comfort: true } })).toContain('角色陪伴設定格式不正確');
-    expect(validateProfile({ ...p, companion: { celebrate: true, comfort: false, seen: { celebrate: 1 } } })).toContain('角色陪伴設定格式不正確');
+    expect(validateProfile({ ...p, companion: { celebrate: true } })).toContain('角色陪伴設定格式不正確');
   });
 });
 

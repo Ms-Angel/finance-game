@@ -1896,13 +1896,6 @@ button.primary.card-pay {
   font-size: 0.92rem;
   line-height: 1.45;
 }
-.companion-close {
-  align-self: flex-start;
-  padding: 0;
-}
-.companion-off {
-  margin: 6px 0;
-}
 .switch-row {
   display: flex;
   align-items: center;

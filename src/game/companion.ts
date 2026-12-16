@@ -12,9 +12,9 @@ export const COMPANION_LABEL: Record<CompanionKind, string> = {
   comfort: '顯示鼓勵與安慰',
 };
 
-export function companionPrefs(p: GameProfile | null | undefined): Required<Pick<CompanionPrefs, 'celebrate' | 'comfort'>> & { seen: Partial<Record<CompanionKind, boolean>> } {
+export function companionPrefs(p: GameProfile | null | undefined): CompanionPrefs {
   const c = p?.companion;
-  return { celebrate: c?.celebrate ?? true, comfort: c?.comfort ?? true, seen: { ...(c?.seen ?? {}) } };
+  return { celebrate: c?.celebrate ?? true, comfort: c?.comfort ?? true };
 }
 
 /** 「慶祝 開／安慰 關」 */
@@ -41,7 +41,5 @@ export function validateCompanion(raw: unknown): string[] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return ['角色陪伴設定格式不正確'];
   const c = raw as Record<string, unknown>;
   if (typeof c.celebrate !== 'boolean' || typeof c.comfort !== 'boolean') return ['角色陪伴設定格式不正確'];
-  if (c.seen !== undefined && (!c.seen || typeof c.seen !== 'object' || !Object.values(c.seen).every((v) => typeof v === 'boolean')))
-    return ['角色陪伴設定格式不正確'];
   return [];
 }

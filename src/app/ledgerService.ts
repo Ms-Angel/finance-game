@@ -236,19 +236,11 @@ export class LedgerService {
     });
   }
 
-  /** 設定 → 角色陪伴，或第一次提示旁的「關閉這類提示」。只改角色存檔，不動帳本。 */
+  /** 設定 → 角色陪伴。只改角色存檔，不動帳本。 */
   async setCompanion(kind: CompanionKind, on: boolean) {
     const base = this.profile ?? defaultProfile(this.nowIso());
     const c = companionPrefs(base);
-    return this.writeProfile({ ...base, companion: { celebrate: c.celebrate, comfort: c.comfort, seen: { ...c.seen, [kind]: true }, [kind]: on } });
-  }
-
-  /** 這類提示已經出現過第一次（之後不再附「關閉這類提示」）。 */
-  async markCompanionSeen(kind: CompanionKind) {
-    if (!this.profile) return;
-    const c = companionPrefs(this.profile);
-    if (c.seen[kind]) return;
-    return this.writeProfile({ ...this.profile, companion: { celebrate: c.celebrate, comfort: c.comfort, seen: { ...c.seen, [kind]: true } } });
+    return this.writeProfile({ ...base, companion: { ...c, [kind]: on } });
   }
 
   /** 衣櫃「外觀」套用：外觀與暱稱。 */

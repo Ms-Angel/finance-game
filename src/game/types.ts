@@ -54,6 +54,4 @@ export type CompanionKind = 'celebrate' | 'comfort';
 export interface CompanionPrefs {
   celebrate: boolean;
   comfort: boolean;
-  /** 已出現過第一次（之後不再附「關閉這類提示」） */
-  seen?: Partial<Record<CompanionKind, boolean>>;
 }
