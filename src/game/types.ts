@@ -45,4 +45,15 @@ export interface GameProfile {
   room: Partial<Record<FurnitureSlot, string>>;
   /** 玩家取得的物品（不含預設款）。 */
   owned: OwnedItem[];
+  /** 角色陪伴提示（選填；舊資料沒有時兩類都當作開啟）。 */
+  companion?: CompanionPrefs;
+}
+
+/** 角色陪伴：慶祝（存入、達標）與鼓勵與安慰（超支、調整）。關閉只影響角色文案與動畫。 */
+export type CompanionKind = 'celebrate' | 'comfort';
+export interface CompanionPrefs {
+  celebrate: boolean;
+  comfort: boolean;
+  /** 已出現過第一次（之後不再附「關閉這類提示」） */
+  seen?: Partial<Record<CompanionKind, boolean>>;
 }

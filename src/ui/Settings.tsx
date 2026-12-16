@@ -12,6 +12,8 @@ import type { Navigate } from './App';
 import { Wardrobe } from './Character';
 import { Money, Sheet } from './common';
 import { WeekStartSetting } from './Week';
+import { CompanionSettings } from './Companion';
+import { companionSummary } from '../game/companion';
 
 const LAST_EXPORT_KEY = 'fg.lastExportAt';
 
@@ -92,6 +94,8 @@ export function Settings({ onNavigate, onToast }: { onNavigate: Navigate; onToas
         </Sheet>
       )}
       {wardrobe && <Wardrobe onClose={() => setWardrobe(false)} onToast={onToast} />}
+
+      <CompanionSettings onToast={onToast} />
 
       <Card title="資料安全狀態">
         <dl className="kv">
@@ -264,6 +268,12 @@ function ImportCard() {
               : profile
                 ? `備份沒有角色資料，保留目前的「${summarizeProfile(profile).nickname || '未取暱稱'}」`
                 : '備份沒有角色資料，還原後請建立角色'}
+          </p>
+          <p className="small">
+            角色陪伴：
+            {check.backup.profile?.companion
+              ? companionSummary(check.backup.profile)
+              : `備份沒有這項設定，沿用這台裝置（${companionSummary(profile)}）`}
           </p>
           {check.warnings.map((w) => (
             <p key={w} className="warning">⚠ {w}</p>

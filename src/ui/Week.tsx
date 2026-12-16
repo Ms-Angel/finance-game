@@ -14,6 +14,8 @@ import {
 } from '../core/week';
 import { envIcon } from './icons';
 import { DepositPanel } from './Surplus';
+import { CompanionBubble } from './Companion';
+import { COMPANION_TEXT } from '../game/companion';
 import { AmountInput, Card, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useLedger, useService } from './common';
 
 export function periodLabel(p: Period) {
@@ -111,6 +113,11 @@ export function SettleSheet({ period, onClose }: { period: Period; onClose: () =
                 ? '這週剛好用完預算！'
                 : `這週超出預算 $${(-leftover).toLocaleString()}`}
           </p>
+          {leftover < 0 ? (
+            <CompanionBubble kind="comfort" text={COMPANION_TEXT.overWeek()} />
+          ) : (
+            <CompanionBubble kind="celebrate" text={leftover > 0 ? COMPANION_TEXT.weekLeft() : COMPANION_TEXT.weekEven()} />
+          )}
           <ul className="list">
             {lines.map((l) => (
               <li key={l.envelope.id}>

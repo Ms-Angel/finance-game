@@ -5,6 +5,9 @@ import type { Envelope } from '../core/types';
 import { budgetLines, monthCycle, spentIn } from '../core/week';
 import { AmountInput, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
 import { envIcon, IconTile } from './icons';
+import { CompanionBubble } from './Companion';
+import { COMPANION_TEXT } from '../game/companion';
+import { DepositResult, starsBefore } from './Surplus';
 
 /** 月預算：整期（例如 5 號起算）的用量，帳單一次扣款也看得出本月是否在預算內。 */
 export function MonthLine({ envelopeId, amount, anchorDay }: { envelopeId: string; amount: number; anchorDay: number }) {
@@ -15,12 +18,12 @@ export function MonthLine({ envelopeId, amount, anchorDay }: { envelopeId: strin
   const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
   return (
     <p className="month-line small">
-      本期 {md(c.start)}–{md(c.end)}：已用 <Money value={spent} /> / <Money value={amount} />・{spent <= amount ? `還有 $${(amount - spent).toLocaleString()}` : `超出 $${(spent - amount).toLocaleString()}`}
+      本期 {md(c.start)}–{md(c.end)}：已用 <Money value={spent} /> / <Money value={amount} />・{spent <= amount ? `剩 $${(amount - spent).toLocaleString()}` : `超出 $${(spent - amount).toLocaleString()}`}
     </p>
   );
 }
 
-/** 預算卡上的「今天」一列：今天還有多少、調整今天、安排這筆結餘。 */
+/** 預算卡上的「今天」一列：今天剩多少、調整今天、安排這筆結餘。 */
 export function TodayLine({ envelope, onToast }: { envelope: Envelope; onToast: (m: string) => void }) {
   const data = useLedger();
   const svc = useService();
@@ -30,13 +33,14 @@ export function TodayLine({ envelope, onToast }: { envelope: Envelope; onToast: 
   const yesterday = addDays(today, -1);
   const ys = dayStatus(data, envelope.id, yesterday);
   const [sheet, setSheet] = useState<'adjust' | 'arrange' | 'arrange-y' | null>(null);
+  const [later, setLater] = useState(false);
   if (!st) return null;
   return (
     <>
     <div className="today-line">
       <span className="grow">
         今天{envelope.name}
-        {st.left >= 0 ? '還有 ' : '超出 '}
+        {st.left >= 0 ? '剩 ' : '超出 '}
         <strong className={st.left < 0 ? 'neg' : ''}>
           <Money value={Math.abs(st.left)} />
         </strong>
@@ -56,6 +60,24 @@ export function TodayLine({ envelope, onToast }: { envelope: Envelope; onToast: 
       {sheet === 'arrange' && <ArrangeSheet envelope={envelope} onClose={() => setSheet(null)} onToast={onToast} />}
       {sheet === 'arrange-y' && <ArrangeSheet envelope={envelope} date={yesterday} onClose={() => setSheet(null)} onToast={onToast} />}
     </div>
+    {st.left < 0 && (
+      // 超支：金額與兩個去向一律顯示；鼓勵與安慰開啟時再加角色的一句話
+      <div className="over-box" role="status" aria-label={`今天${envelope.name}超出`}>
+        <CompanionBubble kind="comfort" text={COMPANION_TEXT.overDay(-st.left)} />
+        {later ? (
+          <p className="small muted">今天{envelope.name}超出 ${(-st.left).toLocaleString()}，先保留，週末結算時再一起決定。</p>
+        ) : (
+          <div className="over-actions">
+            <button className="secondary small" onClick={() => setSheet('adjust')}>
+              調整預算
+            </button>
+            <button className="link small" onClick={() => setLater(true)}>
+              稍後處理
+            </button>
+          </div>
+        )}
+      </div>
+    )}
     {ys && ys.arrangeable > 0 && (
       <div className="today-line yesterday-line">
         <span className="grow">
@@ -192,6 +214,7 @@ export function ArrangeSheet({
     ...(spend.length ? [{ type: 'move' as const, to: spend[0].id, amount: '' }] : []),
   ]);
   const [opId] = useState(() => svc.newOperationId());
+  const [done, setDone] = useState<{ deposits: { envelopeId: string; amount: number }[]; stars: Record<string, number> } | null>(null);
   const input = {
     envelopeId: envelope.id,
     date: day,
@@ -210,6 +233,17 @@ export function ArrangeSheet({
   }, [data, JSON.stringify(rows)]);
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const keep = st.arrangeable - used;
+  if (done)
+    return (
+      <Sheet onClose={onClose} label={`安排${isToday ? '今天' : '昨天'}的結餘`}>
+        <div className="settle-done">
+          <DepositResult deposits={done.deposits} stars={done.stars} />
+          <button className="primary block" onClick={onClose}>
+            完成
+          </button>
+        </div>
+      </Sheet>
+    );
   return (
     <Sheet onClose={onClose} label={`安排${isToday ? '今天' : '昨天'}的結餘`}>
       <h2 className="sheet-title">
@@ -261,13 +295,15 @@ export function ArrangeSheet({
         className="primary block"
         disabled={busy || !plan || typeof plan === 'string'}
         onClick={async () => {
+          const dep = input.deposits.filter((d) => d.amount);
+          const stars = starsBefore(data, dep.map((d) => d.toEnvelopeId));
           if (await run(() => svc.arrangeDay({ opId, envelopeId: envelope.id, date: day, deposits: input.deposits, moves: input.moves }))) {
-            const dep = input.deposits.filter((d) => d.amount);
-            onToast(
-              dep.length
-                ? `${dep.map((d) => `${data.envelopes.find((e) => e.id === d.toEnvelopeId)?.name} ＋$${d.amount}`).join('、')}｜累積 ${dep.reduce((s, d) => s + d.amount, 0)} 元獎勵資格`
-                : `已安排${isToday ? '今天' : '昨天'}的結餘`,
-            );
+            if (dep.length) {
+              // 有存入：留在這裡顯示存入結果與目標進度，按「完成」才關
+              setDone({ deposits: dep.map((d) => ({ envelopeId: d.toEnvelopeId, amount: d.amount })), stars });
+              return;
+            }
+            onToast(`已安排${isToday ? '今天' : '昨天'}的結餘`);
             onClose();
           }
         }}

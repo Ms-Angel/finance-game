@@ -55,8 +55,9 @@ import {
   ALL_COLLECTIONS,
 } from '../core/types';
 import type { LedgerRepository } from '../storage/repository';
-import type { Appearance, GameProfile } from '../game/types';
+import type { Appearance, CompanionKind, GameProfile } from '../game/types';
 import { defaultProfile, normalizeNickname, validateProfile } from '../game/profile';
+import { companionPrefs } from '../game/companion';
 
 export interface Clock {
   now(): Date;
@@ -233,6 +234,21 @@ export class LedgerService {
       appearance: { ...p.appearance },
       nickname: normalizeNickname(p.nickname),
     });
+  }
+
+  /** 設定 → 角色陪伴，或第一次提示旁的「關閉這類提示」。只改角色存檔，不動帳本。 */
+  async setCompanion(kind: CompanionKind, on: boolean) {
+    const base = this.profile ?? defaultProfile(this.nowIso());
+    const c = companionPrefs(base);
+    return this.writeProfile({ ...base, companion: { celebrate: c.celebrate, comfort: c.comfort, seen: { ...c.seen, [kind]: true }, [kind]: on } });
+  }
+
+  /** 這類提示已經出現過第一次（之後不再附「關閉這類提示」）。 */
+  async markCompanionSeen(kind: CompanionKind) {
+    if (!this.profile) return;
+    const c = companionPrefs(this.profile);
+    if (c.seen[kind]) return;
+    return this.writeProfile({ ...this.profile, companion: { celebrate: c.celebrate, comfort: c.comfort, seen: { ...c.seen, [kind]: true } } });
   }
 
   /** 衣櫃「外觀」套用：外觀與暱稱。 */
@@ -662,7 +678,12 @@ export class LedgerService {
     this.restoring = true;
     try {
       // 備份有角色資料就一起取代；舊版備份（或從未建立角色）則保留本機角色。
-      const profile = backup.profile ? backup.profile : undefined;
+      // 備份裡的角色沒有陪伴設定（舊備份）時，沿用這台裝置目前的選擇。
+      const profile = backup.profile
+        ? backup.profile.companion || !this.profile?.companion
+          ? backup.profile
+          : { ...backup.profile, companion: structuredClone(this.profile.companion) }
+        : undefined;
       const expectedProfile = profile ?? this.profile;
       const expected = restoreFacts(withDefaults(backup.data), expectedProfile);
       onStage('write');

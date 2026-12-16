@@ -12,6 +12,10 @@ import type { LedgerData, Transaction, WeekSettlement } from '../core/types';
 import { AmountInput, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
 import { envIcon } from './icons';
 import { periodLabel } from './Week';
+import { CompanionBubble } from './Companion';
+import { COMPANION_TEXT } from '../game/companion';
+import { goalProgress } from '../core/goals';
+import { computeBalances } from '../core/ledger';
 
 /** 可以存結餘的地方：儲蓄目標與無目的撲滿。 */
 export function savingTargets(data: LedgerData) {
@@ -44,7 +48,7 @@ export function DepositPanel({ settlement, onFinish }: { settlement: WeekSettlem
   const [amount, setAmount] = useState(String(max || ''));
   const [mode, setMode] = useState<SourceMode>('auto');
   const [opId, setOpId] = useState(() => svc.newOperationId());
-  const [done, setDone] = useState<{ name: string; amount: number; left: number } | null>(null);
+  const [done, setDone] = useState<{ name: string; to: string; amount: number; left: number; stars: Record<string, number> } | null>(null);
   const [more, setMore] = useState(false);
   const amt = parseAmount(amount);
 
@@ -64,10 +68,7 @@ export function DepositPanel({ settlement, onFinish }: { settlement: WeekSettlem
     <div className="deposit">
       {done && !more && (
         <div className="settle-done" role="status">
-          <p className="done-amount">
-            {done.name}存進了 ${done.amount.toLocaleString()}
-          </p>
-          <p className="done-line">這筆存款已列入積分計算</p>
+          <DepositResult deposits={[{ envelopeId: done.to, amount: done.amount }]} stars={done.stars} />
           <p className="done-line">
             {done.left > 0 ? `本週還有 $${done.left.toLocaleString()} 可以稍後安排` : '這週結餘已全部安排'}
           </p>
@@ -130,9 +131,10 @@ export function DepositPanel({ settlement, onFinish }: { settlement: WeekSettlem
             disabled={busy || !to || amt <= 0 || !!preview.error}
             onClick={() =>
               run(async () => {
+                const stars = starsBefore(svc.snapshot, [to!]);
                 await svc.depositSurplus({ opId, settlementId: s.id, toEnvelopeId: to!, amount: amt, from: mode });
                 const left = depositable(svc.snapshot, svc.snapshot.settlements.find((x) => x.id === s.id)!);
-                setDone({ name: toName, amount: amt, left });
+                setDone({ name: toName, to: to!, amount: amt, left, stars });
                 setMore(false);
                 setAmount(String(left || ''));
                 setOpId(svc.newOperationId());
@@ -266,5 +268,65 @@ export function SurplusEditSheet({ tx, onClose, onDone }: { tx: Transaction; onC
         </div>
       )}
     </Sheet>
+  );
+}
+
+/** 存入前記下每個目標已亮幾顆星，存完才知道有沒有新的一顆。 */
+export function starsBefore(data: LedgerData, envelopeIds: string[]): Record<string, number> {
+  const bal = computeBalances(data);
+  const out: Record<string, number> = {};
+  for (const id of envelopeIds) {
+    const g = data.goals.find((x) => !x.archivedAt && x.envelopeId === id);
+    if (g) out[id] = goalProgress(data, g, bal.envelope.get(id) ?? 0).reached;
+  }
+  return out;
+}
+
+/**
+ * 存入結果：金額、目標進度、積分資格一律顯示（不受角色陪伴開關影響）；
+ * 慶祝開啟時，另外加角色的一句話與小動畫。
+ */
+export function DepositResult({ deposits, stars }: { deposits: { envelopeId: string; amount: number }[]; stars: Record<string, number> }) {
+  const data = useLedger();
+  const bal = useBalances();
+  const list = deposits.filter((d) => d.amount > 0);
+  if (!list.length) return null;
+  let newStar = 0;
+  const rows = list.map((d) => {
+    const env = data.envelopes.find((e) => e.id === d.envelopeId);
+    const g = data.goals.find((x) => !x.archivedAt && x.envelopeId === d.envelopeId);
+    const now = bal.envelope.get(d.envelopeId) ?? 0;
+    const p = g ? goalProgress(data, g, now) : null;
+    if (p && p.reached > (stars[d.envelopeId] ?? p.reached)) newStar = Math.max(newStar, p.reached);
+    return { d, env, g, now, p };
+  });
+  const first = rows[0];
+  const total = list.reduce((s, d) => s + d.amount, 0);
+  return (
+    <div className="deposit-result" role="status">
+      {rows.map(({ d, env, g, now, p }) => (
+        <div key={d.envelopeId} className="deposit-result-item">
+          <p className="done-amount">
+            {env?.name}存進了 ${d.amount.toLocaleString()}
+          </p>
+          <p className="done-line done-progress">
+            {g && p
+              ? `目標進度：$${now.toLocaleString()} / $${g.target.toLocaleString()}（${Math.floor((now / g.target) * 100)}%）・星星 ${p.reached}/${g.stages.length}`
+              : `${env?.name}目前 $${now.toLocaleString()}`}
+          </p>
+        </div>
+      ))}
+      <p className="done-line">這筆存款已列入積分計算（累積 {total.toLocaleString()} 元獎勵資格）</p>
+      <CompanionBubble
+        kind="celebrate"
+        text={
+          newStar
+            ? COMPANION_TEXT.stage(newStar)
+            : first.g
+              ? COMPANION_TEXT.deposit(first.env?.name ?? '', first.d.amount)
+              : COMPANION_TEXT.depositPiggy(first.env?.name ?? '', first.d.amount)
+        }
+      />
+    </div>
   );
 }

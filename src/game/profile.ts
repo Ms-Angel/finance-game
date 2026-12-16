@@ -1,3 +1,4 @@
+import { validateCompanion } from './companion';
 import { FinanceError } from '../core/money';
 import {
   APPEARANCE,
@@ -134,6 +135,7 @@ export function validateProfile(raw: unknown): string[] {
     !p.owned.every((o) => isObj(o) && isStr(o.itemId) && isStr(o.acquiredAt) && (o.source === 'shop' || o.source === 'reward'))
   )
     errors.push('收藏清單格式不正確');
+  errors.push(...validateCompanion(p.companion));
   return errors;
 }
 

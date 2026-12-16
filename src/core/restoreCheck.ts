@@ -1,3 +1,4 @@
+import { companionSummary } from '../game/companion';
 import { isLivePlan, unbilledOf } from './card';
 import { pointsBalance } from './goals';
 import { activeTransactions, computeBalances, isCashLike } from './ledger';
@@ -62,6 +63,7 @@ export function restoreFacts(data: LedgerData, profile: GameProfile | null): Fac
     add('角色與積分', 'nickname', '角色暱稱', s.nickname || '（未取暱稱）');
     add('角色與積分', 'look', '角色外觀', `${s.hair}・${s.skin}`);
     add('角色與積分', 'owned', '收藏', `${s.owned} 件`);
+    add('角色與積分', 'companion', '角色陪伴', companionSummary(profile));
   } else add('角色與積分', 'nickname', '角色', '尚未建立');
   add('角色與積分', 'points', '積分', `${pointsBalance(data.rewards).toLocaleString('en-US')} 點`);
   add('角色與積分', 'eligible', '合資格存入累計', money(totalEligible(data)));
