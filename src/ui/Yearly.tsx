@@ -473,9 +473,10 @@ function CalendarSheet({ st, onClose }: { st: ReserveStatus; onClose: () => void
         <dd>{ev.details}</dd>
       </dl>
       <label>
-        <span className="field-label">提醒時間（這天幾點通知你）</span>
-        <input type="time" aria-label="提醒時間" value={time} onChange={(e) => setTime(e.target.value)} />
+        <span className="field-label">活動開始時間</span>
+        <input type="time" aria-label="活動開始時間" value={time} onChange={(e) => setTime(e.target.value)} />
       </label>
+      <small className="muted">通知時間可在 Google 日曆中調整</small>
       <p className="hint">
         會開啟 Google 日曆並帶入這筆事件，確認無誤後按「儲存」。只加入這一年的提醒；繳完並選「保留到明年」後，再回來加入下一年。要改日期請到「年費設定」。
       </p>

@@ -56,7 +56,7 @@ import {
   ALL_COLLECTIONS,
 } from '../core/types';
 import type { LedgerRepository } from '../storage/repository';
-import type { Appearance, CompanionKind, GameProfile } from '../game/types';
+import type { Appearance, CompanionKind, GameProfile, TutorialIntro } from '../game/types';
 import { defaultProfile, normalizeNickname, validateProfile } from '../game/profile';
 import { companionPrefs } from '../game/companion';
 
@@ -252,6 +252,12 @@ export class LedgerService {
     const base = this.profile ?? defaultProfile(this.nowIso());
     const c = companionPrefs(base);
     return this.writeProfile({ ...base, companion: { ...c, [kind]: on } });
+  }
+
+  /** 新手引導入口的選擇（只寫角色存檔，不動帳本）。 */
+  async setTutorialIntro(intro: TutorialIntro) {
+    const base = this.profile ?? defaultProfile(this.nowIso());
+    return this.writeProfile({ ...base, tutorial: { ...base.tutorial, intro } });
   }
 
   /** 衣櫃「外觀」套用：外觀與暱稱。 */

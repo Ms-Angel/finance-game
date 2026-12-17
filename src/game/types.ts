@@ -47,7 +47,11 @@ export interface GameProfile {
   owned: OwnedItem[];
   /** 角色陪伴提示（選填；舊資料沒有時兩類都當作開啟）。 */
   companion?: CompanionPrefs;
+  /** 新手引導（選填；沒有＝還沒選過）。intro：mine 記自己的第一筆、practice 試過範例、skipped 跳過 */
+  tutorial?: { intro?: TutorialIntro };
 }
+
+export type TutorialIntro = 'mine' | 'practice' | 'skipped';
 
 /** 角色陪伴：慶祝（存入、達標）與鼓勵與安慰（超支、調整）。關閉只影響角色文案與動畫。 */
 export type CompanionKind = 'celebrate' | 'comfort';

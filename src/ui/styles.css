@@ -2092,3 +2092,104 @@ a.btn-link.primary {
   background: var(--color-primary);
   color: #fff;
 }
+
+/* 新手引導：入口與範例練習 */
+.intro-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.intro-card h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+button.intro-choice {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 16px;
+  text-align: left;
+}
+button.intro-choice small {
+  font-weight: 400;
+  opacity: 0.9;
+}
+.intro-later {
+  display: flex;
+  justify-content: space-between;
+}
+.practice {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.practice-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--color-blue-soft);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.practice-bar span {
+  display: flex;
+  flex-direction: column;
+}
+.practice-bar small {
+  color: var(--color-text-muted);
+}
+.practice-steps {
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.practice-steps li {
+  flex: 1;
+  text-align: center;
+  font-size: 0.85rem;
+  padding: 6px 0;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+.practice-steps li.now {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 700;
+}
+.practice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.practice-card h2 {
+  margin: 0;
+}
+.practice-task {
+  margin: 0;
+  background: var(--color-warning-bg);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-weight: 700;
+}
+.practice-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.practice-result strong {
+  font-size: 1.3rem;
+}
+.practice-result.first {
+  background: var(--color-green-soft);
+  border-color: transparent;
+}
+.practice-result.first strong {
+  font-size: 1.6rem;
+  color: var(--color-positive);
+}

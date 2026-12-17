@@ -17,7 +17,7 @@ import { companionSummary } from '../game/companion';
 
 const LAST_EXPORT_KEY = 'fg.lastExportAt';
 
-export function Settings({ onNavigate, onToast }: { onNavigate: Navigate; onToast: (m: string) => void }) {
+export function Settings({ onNavigate, onToast, onPractice }: { onNavigate: Navigate; onToast: (m: string) => void; onPractice: () => void }) {
   const svc = useService();
   const [weekOpen, setWeekOpen] = useState(false);
   const [wardrobe, setWardrobe] = useState(false);
@@ -82,9 +82,9 @@ export function Settings({ onNavigate, onToast }: { onNavigate: Navigate; onToas
           </button>
         </li>
         <li>
-          <button onClick={() => onToast('新手導覽在 Week 03 加入')}>
-            <span>重看「30 秒記帳新手導覽」</span>
-            <span className="setting-value muted">Week 03 ›</span>
+          <button onClick={onPractice}>
+            <span>新手教學：用範例試一次</span>
+            <span className="setting-value">不動到我的帳本 ›</span>
           </button>
         </li>
       </ul>

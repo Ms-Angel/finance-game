@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { LedgerService } from '../app/ledgerService';
-import { ServiceContext, useLedger, useProfile } from './common';
+import { ServiceContext, useLedger, useProfile, useService } from './common';
+import { Practice } from './Practice';
 import { CharacterCreator } from './Character';
 import { Home } from './Home';
 import { QuickEntry } from './QuickEntry';
@@ -33,6 +34,10 @@ function Shell() {
   const [financeTab, setFinanceTab] = useState<FinanceTab>('budget');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [practice, setPractice] = useState(false);
+  // 「稍後再說」：這次開啟先不顯示入口，下次開 App 再問
+  const [introLater, setIntroLater] = useState(false);
+  const service = useService();
   const profile = useProfile();
   // 升級前就有帳本的玩家（帳戶或紀錄已存在），開場文字不同
   const data = useLedger();
@@ -60,13 +65,38 @@ function Shell() {
       </div>
     );
   }
+  if (practice) {
+    return (
+      <div className="app">
+        <main className="page">
+          <Practice
+            onExit={async (finished) => {
+              if (finished && !profile.tutorial?.intro) await service.setTutorialIntro('practice');
+              setPractice(false);
+              setToast('已離開範例，你的帳本沒有任何變動');
+              window.scrollTo(0, 0);
+            }}
+          />
+        </main>
+      </div>
+    );
+  }
   return (
     <div className="app">
       <main className="page">
-        {tab === 'home' && <Home onNavigate={go} onQuickAdd={() => setSheetOpen(true)} onToast={setToast} />}
+        {tab === 'home' && (
+          <Home
+            onNavigate={go}
+            onQuickAdd={() => setSheetOpen(true)}
+            onToast={setToast}
+            onPractice={() => setPractice(true)}
+            introLater={introLater}
+            onIntroLater={() => setIntroLater(true)}
+          />
+        )}
         {tab === 'history' && <History onToast={setToast} />}
         {tab === 'finance' && <Finance tab={financeTab} onTab={setFinanceTab} onToast={setToast} />}
-        {tab === 'settings' && <Settings onNavigate={go} onToast={setToast} />}
+        {tab === 'settings' && <Settings onNavigate={go} onToast={setToast} onPractice={() => setPractice(true)} />}
       </main>
 
       {toast && (

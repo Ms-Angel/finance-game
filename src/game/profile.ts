@@ -136,6 +136,8 @@ export function validateProfile(raw: unknown): string[] {
   )
     errors.push('收藏清單格式不正確');
   errors.push(...validateCompanion(p.companion));
+  if (p.tutorial !== undefined && (!isObj(p.tutorial) || (p.tutorial.intro !== undefined && !['mine', 'practice', 'skipped'].includes(p.tutorial.intro))))
+    errors.push('新手引導資料格式不正確');
   return errors;
 }
 

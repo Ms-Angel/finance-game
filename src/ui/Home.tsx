@@ -15,9 +15,24 @@ import { TxRow } from './TxRow';
 import { DailyBudgetCard, SettlePrompt } from './Week';
 import { PendingSurplus } from './Surplus';
 import { YearlyTodo } from './Yearly';
+import { IntroCard } from './Practice';
 
 /** 首頁：小屋陪伴＋本週日常預算還可用＋最近兩筆。記帳優先，小屋是旁邊的陪伴獎勵。 */
-export function Home({ onNavigate, onQuickAdd, onToast }: { onNavigate: Navigate; onQuickAdd: () => void; onToast: (msg: string) => void }) {
+export function Home({
+  onNavigate,
+  onQuickAdd,
+  onToast,
+  onPractice,
+  introLater,
+  onIntroLater,
+}: {
+  onNavigate: Navigate;
+  onQuickAdd: () => void;
+  onToast: (msg: string) => void;
+  onPractice: () => void;
+  introLater: boolean;
+  onIntroLater: () => void;
+}) {
   const data = useLedger();
   const bal = useBalances();
   const svc = useService();
@@ -78,7 +93,24 @@ export function Home({ onNavigate, onQuickAdd, onToast }: { onNavigate: Navigate
       </div>
       {wardrobe && <Wardrobe onClose={() => setWardrobe(false)} onToast={onToast} />}
 
-      {!hasAccounts ? (
+      {!hasAccounts && !profile?.tutorial?.intro && !introLater ? (
+        <IntroCard
+          onPractice={onPractice}
+          onMine={async () => {
+            await svc.setTutorialIntro('mine');
+            onNavigate('finance', 'accounts');
+            onToast('先新增一個帳戶並輸入目前餘額，就能記第一筆');
+          }}
+          onLater={() => {
+            onIntroLater();
+            onToast('好的，之後可以在「設定 → 新手教學」試範例');
+          }}
+          onSkip={async () => {
+            await svc.setTutorialIntro('skipped');
+            onToast('已跳過。想試範例時，到「設定 → 新手教學」');
+          }}
+        />
+      ) : !hasAccounts ? (
         <Card title="開始使用">
           <p>先到「帳務 → 帳戶與卡費」新增現金、銀行或信用卡帳戶，並輸入目前餘額。</p>
           <button className="primary" onClick={() => onNavigate('finance', 'accounts')}>
