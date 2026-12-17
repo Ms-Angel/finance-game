@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { openingBalanceOf } from '../core/edit';
 import { CardPanel } from './Cards';
 import { AccountDetail, balanceWord, UnheldCard, useHolds } from './AccountHolds';
-import type { AccountKind } from '../core/types';
+import type { Account, AccountKind } from '../core/types';
 import {
   ACCOUNT_ICON,
   AmountInput,
@@ -144,13 +144,7 @@ function EditAccount({ accountId, onClose, onDone }: { accountId: string; onClos
 }
 
 function AddAccount() {
-  const svc = useService();
-  const { error, busy, run } = useAction();
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<AccountKind>('bank');
-  const [opening, setOpening] = useState('');
-
   if (!open) {
     return (
       <button className="link" onClick={() => setOpen(true)}>
@@ -160,6 +154,20 @@ function AddAccount() {
   }
   return (
     <div className="inline-form">
+      <AccountForm onCancel={() => setOpen(false)} onAdded={() => setOpen(false)} />
+    </div>
+  );
+}
+
+/** 新增帳戶表單（帳戶與卡費、記我的第一筆共用）。guide＝第一次記帳：預設現金，並說明期初餘額填哪個數字。 */
+export function AccountForm({ onCancel, onAdded, guide }: { onCancel: () => void; onAdded: (account: Account) => void; guide?: boolean }) {
+  const svc = useService();
+  const { error, busy, run } = useAction();
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<AccountKind>(guide ? 'cash' : 'bank');
+  const [opening, setOpening] = useState('');
+  return (
+    <>
       <div className="chips">
         {(Object.keys(KIND_LABEL) as AccountKind[]).map((k) => (
           <Chip key={k} active={kind === k} onClick={() => setKind(k)}>
@@ -167,31 +175,39 @@ function AddAccount() {
           </Chip>
         ))}
       </div>
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="名稱，例如：薪轉帳戶" />
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder={guide ? '名稱，例如：錢包' : '名稱，例如：薪轉帳戶'} aria-label="帳戶名稱" />
       <span className="field-label">{kind === 'credit_card' ? '目前已刷未繳金額（可留空）' : `目前${balanceWord({ kind })}`}</span>
       <AmountInput value={opening} onChange={setOpening} />
+      {guide && kind !== 'credit_card' && (
+        <p className="hint guide-hint" role="note">
+          填「付這筆錢之前」帳戶裡有多少：例如錢包原有 $1,000，買早餐後剩 $940，要補記這筆早餐就填 $1,000，早餐才不會被扣兩次。
+        </p>
+      )}
       {kind === 'credit_card' && (
         <p className="hint">已刷的金額會從「待安排」移到「已留作這張卡的卡費」，避免把要繳的錢當成還能用的預算。</p>
       )}
       <ErrorText error={error} />
       <div className="row">
-        <button className="secondary" onClick={() => setOpen(false)}>
+        <button className="secondary" onClick={onCancel}>
           取消
         </button>
         <button
           className="primary"
           disabled={busy}
           onClick={async () => {
-            if (await run(() => svc.addAccount({ name, kind, openingBalance: parseAmount(opening) || undefined }))) {
+            let added: Account | undefined;
+            if (await run(async () => {
+              added = await svc.addAccount({ name, kind, openingBalance: parseAmount(opening) || undefined });
+            })) {
               setName('');
               setOpening('');
-              setOpen(false);
+              onAdded(added!);
             }
           }}
         >
-          新增
+          {guide ? '建立帳戶，接著記一筆' : '新增'}
         </button>
       </div>
-    </div>
+    </>
   );
 }

@@ -48,7 +48,21 @@ function CardSwipePreview({ cardId, envelopeId, amount, date }: { cardId: string
   );
 }
 
-export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: string) => void }) {
+export function QuickEntry({
+  onClose,
+  onSaved,
+  presetAccountId,
+  guided,
+  onViewHistory,
+}: {
+  onClose: () => void;
+  onSaved: (msg: string) => void;
+  /** 預選的付款帳戶（記我的第一筆：剛建立的帳戶） */
+  presetAccountId?: string;
+  /** 記我的第一筆：存好支出後停在「已記下這筆支出」，可查看明細 */
+  guided?: boolean;
+  onViewHistory?: () => void;
+}) {
   const data = useLedger();
   const bal = useBalances();
   const svc = useService();
@@ -63,7 +77,9 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
   const [mode, setMode] = useState<Mode>('expense');
   const [amount, setAmount] = useState('');
   const [envelopeId, setEnvelopeId] = useState<string | undefined>(undefined);
+  const [done, setDone] = useState<null | { amount: number; account: string; envelope: string }>(null);
   const [accountId, setAccountId] = useState<string | undefined>(() => {
+    if (presetAccountId && accounts.some((a) => a.id === presetAccountId)) return presetAccountId;
     const last = localStorage.getItem(LAST_ACCOUNT_KEY);
     return accounts.find((a) => a.id === last)?.id ?? accounts[0]?.id;
   });
@@ -90,6 +106,26 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
   const amt = parseAmount(amount);
   const n = Number.parseInt(count, 10) || 0;
   const isInstallment = mode === 'expense' && installments && account?.kind === 'credit_card';
+
+  if (done) {
+    return (
+      <Sheet onClose={onClose} label="已記下這筆支出">
+        <div className="first-done" role="status">
+          <strong>✓ 已記下這筆支出</strong>
+          <span>
+            {done.account}・{done.envelope} <Money value={-done.amount} />
+          </span>
+          <small className="muted">第一筆完成了！之後按下方「＋ 記一筆」就能繼續記。</small>
+        </div>
+        <button className="primary block" onClick={onViewHistory}>
+          查看明細
+        </button>
+        <button className="link block" onClick={onClose}>
+          回到小屋
+        </button>
+      </Sheet>
+    );
+  }
 
   if (accounts.length === 0) {
     return (
@@ -120,6 +156,12 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
       }
     });
     if (!ok) return;
+    if (guided && mode === 'expense') {
+      // 只有成功存下支出，才算完成「記我的第一筆」
+      await svc.setTutorialIntro('mine');
+      setDone({ amount: amt, account: account?.name ?? '', envelope: envName });
+      return;
+    }
     if (DEV) {
       const secs = ((performance.now() - openedAt.current) / 1000).toFixed(1);
       console.info(`[quick-entry] ${secs}s, ${clicks.current} taps`);
@@ -161,6 +203,9 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
       <label className="field-label" htmlFor="qe-amount">金額</label>
       <AmountInput id="qe-amount" value={amount} onChange={setAmount} autoFocus />
 
+      {guided && mode === 'expense' && spendEnvs.length === 0 && (
+        <p className="hint guide-hint" role="note">還沒有設定用途也沒關係，這筆先記在「待安排」，之後可以再安排用途。</p>
+      )}
       {(mode === 'expense' || mode === 'refund') && (
         <>
           <div className="field-label">{mode === 'refund' ? '退回哪個日常預算' : '花在哪個日常預算（支出只列日常用途）'}</div>
@@ -261,7 +306,7 @@ export function QuickEntry({ onClose, onSaved }: { onClose: () => void; onSaved:
 
       <ErrorText error={error} />
       <button className="primary block" disabled={busy || amt <= 0} onClick={save}>
-        ✓ 儲存這筆{mode === 'expense' ? (isInstallment ? '分期' : '支出') : mode === 'income' ? '收入' : mode === 'refund' ? '退款' : '轉帳'}（回到小屋）
+        ✓ 儲存這筆{mode === 'expense' ? (isInstallment ? '分期' : '支出') : mode === 'income' ? '收入' : mode === 'refund' ? '退款' : '轉帳'}{guided ? '' : '（回到小屋）'}
       </button>
     </Sheet>
   );

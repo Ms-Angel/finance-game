@@ -25,6 +25,7 @@ export function Home({
   onPractice,
   introLater,
   onIntroLater,
+  onFirstEntry,
 }: {
   onNavigate: Navigate;
   onQuickAdd: () => void;
@@ -32,6 +33,7 @@ export function Home({
   onPractice: () => void;
   introLater: boolean;
   onIntroLater: () => void;
+  onFirstEntry: () => void;
 }) {
   const data = useLedger();
   const bal = useBalances();
@@ -43,6 +45,25 @@ export function Home({
   const backfill = backfillItems(data).length;
   const profile = useProfile();
   const [wardrobe, setWardrobe] = useState(false);
+  // 第一次使用入口：還沒選過、還沒記過任何支出（建好帳戶中途離開，回來仍可接著記）
+  const firstAccount = data.accounts.find((a) => !a.archivedAt);
+  const showIntro =
+    !profile?.tutorial?.intro && !introLater && !activeTransactions(data.transactions).some((t) => t.kind === 'expense');
+  const introCard = (
+    <IntroCard
+      accountName={firstAccount?.name}
+      onPractice={onPractice}
+      onMine={onFirstEntry}
+      onLater={() => {
+        onIntroLater();
+        onToast('好的，之後可以在「設定 → 新手教學」試範例');
+      }}
+      onSkip={async () => {
+        await svc.setTutorialIntro('skipped');
+        onToast('已跳過。想試範例時，到「設定 → 新手教學」');
+      }}
+    />
+  );
   const [happy, setHappy] = useState(false);
   useEffect(() => {
     if (!happy) return;
@@ -71,7 +92,7 @@ export function Home({
             <Avatar appearance={profile?.appearance ?? DEFAULT_APPEARANCE} expr={happy ? 'happy' : 'normal'} className="room-avatar" title="我的角色" />
           </button>
         </Room>
-        <p className="greeting room-greeting">{hasAccounts ? greeting(profile?.nickname ?? '') : '先建立第一個帳戶，我們就開始囉。'}</p>
+        <p className="greeting room-greeting">{showIntro ? '想先試記一筆午餐嗎？我陪你。' : hasAccounts ? greeting(profile?.nickname ?? '') : '先建立第一個帳戶，我們就開始囉。'}</p>
         <button className="capsule cap-wardrobe" onClick={() => setWardrobe(true)}>
           <span className="cap-icon">
             <LineIcon name="hanger" size={18} />
@@ -93,23 +114,8 @@ export function Home({
       </div>
       {wardrobe && <Wardrobe onClose={() => setWardrobe(false)} onToast={onToast} />}
 
-      {!hasAccounts && !profile?.tutorial?.intro && !introLater ? (
-        <IntroCard
-          onPractice={onPractice}
-          onMine={async () => {
-            await svc.setTutorialIntro('mine');
-            onNavigate('finance', 'accounts');
-            onToast('先新增一個帳戶並輸入目前餘額，就能記第一筆');
-          }}
-          onLater={() => {
-            onIntroLater();
-            onToast('好的，之後可以在「設定 → 新手教學」試範例');
-          }}
-          onSkip={async () => {
-            await svc.setTutorialIntro('skipped');
-            onToast('已跳過。想試範例時，到「設定 → 新手教學」');
-          }}
-        />
+      {!hasAccounts && showIntro ? (
+        introCard
       ) : !hasAccounts ? (
         <Card title="開始使用">
           <p>先到「帳務 → 帳戶與卡費」新增現金、銀行或信用卡帳戶，並輸入目前餘額。</p>
@@ -119,6 +125,7 @@ export function Home({
         </Card>
       ) : (
         <>
+          {showIntro && introCard}
           <SettlePrompt />
           <PendingSurplus />
           <YearlyTodo onToast={onToast} />

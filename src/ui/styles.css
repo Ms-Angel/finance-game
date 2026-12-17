@@ -2193,3 +2193,21 @@ button.intro-choice small {
   font-size: 1.6rem;
   color: var(--color-positive);
 }
+
+/* 記我的第一筆 */
+.guide-hint {
+  background: var(--color-warning-bg);
+  color: var(--color-text-primary);
+}
+.first-done {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  text-align: center;
+  padding: 12px 0;
+}
+.first-done strong {
+  font-size: 1.3rem;
+  color: var(--color-positive);
+}

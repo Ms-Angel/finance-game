@@ -7,10 +7,24 @@ import { useEffect, useState } from 'react';
 import { LedgerService } from '../app/ledgerService';
 import { PRACTICE, PRACTICE_DB, practiceEntryOk, practiceView, seedPractice, type PracticeIds } from '../app/practice';
 import { DexieRepository } from '../storage/dexieRepository';
-import { AmountInput, Chip, ErrorText, Money, parseAmount, useAction } from './common';
+import { AmountInput, Chip, ErrorText, Money, parseAmount, Sheet, useAction } from './common';
+import { AccountForm } from './Accounts';
 
 /** 首頁入口：第一次使用（沒有帳戶、還沒選過）時顯示。 */
-export function IntroCard({ onMine, onPractice, onLater, onSkip }: { onMine: () => void; onPractice: () => void; onLater: () => void; onSkip: () => void }) {
+export function IntroCard({
+  onMine,
+  onPractice,
+  onLater,
+  onSkip,
+  accountName,
+}: {
+  onMine: () => void;
+  onPractice: () => void;
+  onLater: () => void;
+  onSkip: () => void;
+  /** 已有帳戶時，記我的第一筆直接用這個帳戶記帳 */
+  accountName?: string;
+}) {
   return (
     <section className="card intro-card" aria-label="第一次使用">
       <h2>第一次使用？選一個開始方式</h2>
@@ -21,7 +35,7 @@ export function IntroCard({ onMine, onPractice, onLater, onSkip }: { onMine: () 
       </button>
       <button className="secondary block intro-choice" onClick={onMine}>
         <strong>記我的第一筆</strong>
-        <small>先新增自己的帳戶與目前餘額，就能開始記帳。</small>
+        <small>{accountName ? `用「${accountName}」記下第一筆支出。` : '先建立自己的帳戶，接著記第一筆支出。'}</small>
       </button>
       <div className="intro-later">
         <button className="link small" onClick={onLater}>
@@ -188,7 +202,7 @@ function Result({ view, onAgain, onExit }: { view: ReturnType<typeof practiceVie
         <small className="muted">這 $250 留在生活帳戶裡，等繳卡費用，不能再拿來花。</small>
       </div>
       <div className="practice-result">
-        <small>③ 生活銀行餘額</small>
+        <small>③ 生活帳戶的銀行餘額</small>
         <strong>
           仍是 <Money value={view.bankBalance} />
         </strong>
@@ -201,5 +215,16 @@ function Result({ view, onAgain, onExit }: { view: ReturnType<typeof practiceVie
         再試一次
       </button>
     </section>
+  );
+}
+
+/** 記我的第一筆：還沒有帳戶時，先建立第一個帳戶（沿用新增帳戶表單）。 */
+export function FirstAccountSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (accountId: string) => void }) {
+  return (
+    <Sheet onClose={onClose} label="建立第一個帳戶">
+      <h2 className="sheet-title">先建立第一個帳戶</h2>
+      <p className="muted small">這筆錢從哪裡付，就建哪個帳戶，例如錢包（現金）或銀行帳戶。</p>
+      <AccountForm guide onCancel={onClose} onAdded={(a) => onAdded(a.id)} />
+    </Sheet>
   );
 }

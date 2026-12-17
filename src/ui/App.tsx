@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { LedgerService } from '../app/ledgerService';
 import { ServiceContext, useLedger, useProfile, useService } from './common';
-import { Practice } from './Practice';
+import { FirstAccountSheet, Practice } from './Practice';
 import { CharacterCreator } from './Character';
 import { Home } from './Home';
 import { QuickEntry } from './QuickEntry';
@@ -35,6 +35,9 @@ function Shell() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [practice, setPractice] = useState(false);
+  // 記我的第一筆：account＝先建立帳戶；entry＝打開記一筆（預選帳戶）
+  const [first, setFirst] = useState<null | 'account' | 'entry'>(null);
+  const [presetAccount, setPresetAccount] = useState<string | undefined>(undefined);
   // 「稍後再說」：這次開啟先不顯示入口，下次開 App 再問
   const [introLater, setIntroLater] = useState(false);
   const service = useService();
@@ -92,6 +95,11 @@ function Shell() {
             onPractice={() => setPractice(true)}
             introLater={introLater}
             onIntroLater={() => setIntroLater(true)}
+            onFirstEntry={() => {
+              const acc = data.accounts.find((a) => !a.archivedAt);
+              setPresetAccount(acc?.id);
+              setFirst(acc ? 'entry' : 'account');
+            }}
           />
         )}
         {tab === 'history' && <History onToast={setToast} />}
@@ -120,6 +128,30 @@ function Shell() {
         ))}
       </nav>
 
+      {first === 'account' && (
+        <FirstAccountSheet
+          onClose={() => setFirst(null)}
+          onAdded={(id) => {
+            setPresetAccount(id);
+            setFirst('entry');
+          }}
+        />
+      )}
+      {first === 'entry' && (
+        <QuickEntry
+          guided
+          presetAccountId={presetAccount}
+          onClose={() => setFirst(null)}
+          onSaved={(msg) => {
+            setFirst(null);
+            setToast(msg);
+          }}
+          onViewHistory={() => {
+            setFirst(null);
+            go('history');
+          }}
+        />
+      )}
       {sheetOpen && (
         <QuickEntry
           onClose={() => setSheetOpen(false)}
