@@ -2060,3 +2060,35 @@ button.primary.card-pay {
 .todo-item + .todo-item {
   margin-top: 8px;
 }
+
+.cal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cal-row button {
+  white-space: nowrap;
+}
+.sync-hint {
+  margin: 0;
+  background: var(--color-warning-bg);
+  color: #8a4a1f;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+a.btn-link {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+a.btn-link.primary {
+  min-height: var(--tap-min);
+  line-height: var(--tap-min);
+  border-radius: 12px;
+  font-weight: 600;
+  background: var(--color-primary);
+  color: #fff;
+}

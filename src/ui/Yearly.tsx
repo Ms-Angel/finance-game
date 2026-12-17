@@ -7,6 +7,7 @@ import { addDays } from '../core/dates';
 import { addYears, feeName, mdText, PREPARE_LABEL, remindFor, yearlyEnvelopes, yearlyTodos, type ReserveStatus, type YearlyPrepare } from '../core/yearly';
 import { AmountInput, Card, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
 import { envIcon, IconTile } from './icons';
+import { googleCalendarUrl, icsText, renewalEvent, SYNC_CALENDAR_HINT } from '../core/calendar';
 import { BudgetEditor } from './Week';
 
 const ymd = (d: string) => `${Number(d.slice(0, 4))}/${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
@@ -67,6 +68,8 @@ export function YearlyCards({ onToast }: { onToast: (m: string) => void }) {
   const svc = useService();
   const list = yearlyEnvelopes(data, svc.today());
   const [edit, setEdit] = useState<ReserveStatus | null>(null);
+  const [cal, setCal] = useState<ReserveStatus | null>(null);
+  const today = svc.today();
   if (!list.length) return null;
   return (
     <>
@@ -91,6 +94,14 @@ export function YearlyCards({ onToast }: { onToast: (m: string) => void }) {
           )}
           {!st.decide && <PrepareText st={st} />}
           <YearlyActions st={st} onToast={onToast} />
+          {st.remindOn && !st.decide && !st.renewConfirmed && today <= st.remindOn && (
+            <div className="cal-row">
+              <small className="muted">放進手機行事曆，沒開 App 也會在 {ymd(st.remindOn)} 通知你</small>
+              <button className="secondary" onClick={() => setCal(st)}>
+                📅 加入行事曆
+              </button>
+            </div>
+          )}
           <div className="budget-foot">
             <small className="muted">
               {st.remindOn ? `續訂提醒：${ymd(st.remindOn)}${st.renewConfirmed ? '（已決定繼續）' : ''}` : '不提醒續訂'}・不算日常預算
@@ -102,6 +113,7 @@ export function YearlyCards({ onToast }: { onToast: (m: string) => void }) {
         </section>
       ))}
       {edit && <BudgetEditor envelope={edit.envelope} onClose={() => setEdit(null)} />}
+      {cal && <CalendarSheet st={cal} onClose={() => setCal(null)} />}
     </>
   );
 }
@@ -264,6 +276,7 @@ function EndSheet({ st, onClose, onToast }: { st: ReserveStatus; onClose: () => 
     <Sheet onClose={onClose} label="結束這筆年費">
       <h2 className="sheet-title">不續訂 {st.envelope.name}</h2>
       <p>結束這次待辦，不產生支出。之後不再提醒，也不再列入預算；「{st.envelope.name}」用途會保留，需要時可以重新設定年費。</p>
+      {st.remindOn && <p className="sync-hint" role="note">{SYNC_CALENDAR_HINT}</p>}
       {st.reserved > 0 && (
         <label className="check-row">
           <input type="checkbox" checked={back} onChange={(e) => setBack(e.target.checked)} />
@@ -276,7 +289,7 @@ function EndSheet({ st, onClose, onToast }: { st: ReserveStatus; onClose: () => 
         disabled={busy}
         onClick={async () => {
           if (await run(() => svc.endYearly({ envelopeId: st.envelope.id, charge: st.charge, returnReserved: back }))) {
-            onToast(`已結束${feeName(st.envelope.name)}，沒有記支出`);
+            onToast(`已結束${feeName(st.envelope.name)}，沒有記支出${st.remindOn ? `\n${SYNC_CALENDAR_HINT}` : ''}`);
             onClose();
           }
         }}
@@ -366,7 +379,7 @@ export function DecidePanel({ st, onToast, onDone }: { st: ReserveStatus; onToas
   const { error, busy, run } = useAction();
   const keep = async (p: { chargeDate: string; amount: number; reserve: YearlyPrepare; remindOn?: string }) => {
     if (await run(() => svc.decideYearly({ envelopeId: st.envelope.id, paidCharge: d.charge, keep: true, ...p }))) {
-      onToast(`${st.envelope.name}：已保留到明年（${ymd(p.chargeDate)} 扣款）`);
+      onToast(`${st.envelope.name}：已保留到明年（${ymd(p.chargeDate)} 扣款）${p.remindOn ? `\n可以在年費卡把 ${ymd(p.remindOn)} 的提醒加入行事曆` : ''}`);
       onDone?.();
     }
   };
@@ -431,5 +444,47 @@ export function DecidePanel({ st, onToast, onDone }: { st: ReserveStatus; onToas
         明年不列入
       </button>
     </div>
+  );
+}
+
+/** 加入行事曆：先確認日期與時間，再開 Google 日曆（Android 會開日曆 App 或網頁，按儲存才加入）。 */
+function CalendarSheet({ st, onClose }: { st: ReserveStatus; onClose: () => void }) {
+  const svc = useService();
+  const [time, setTime] = useState('09:00');
+  const ev = renewalEvent({ name: st.envelope.name, envelopeId: st.envelope.id, charge: st.charge, remindOn: st.remindOn!, time: time || '09:00' });
+  const download = () => {
+    const blob = new Blob([icsText(ev, new Date().toISOString())], { type: 'text/calendar;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `續訂提醒_${st.envelope.name}_${ev.date}.ics`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  void svc;
+  return (
+    <Sheet onClose={onClose} label="加入行事曆">
+      <h2 className="sheet-title">加入行事曆</h2>
+      <dl className="decide-sum" aria-label="行事曆事件">
+        <dt>標題</dt>
+        <dd>{ev.title}</dd>
+        <dt>日期</dt>
+        <dd>{ymd(ev.date)}</dd>
+        <dt>說明</dt>
+        <dd>{ev.details}</dd>
+      </dl>
+      <label>
+        <span className="field-label">提醒時間（這天幾點通知你）</span>
+        <input type="time" aria-label="提醒時間" value={time} onChange={(e) => setTime(e.target.value)} />
+      </label>
+      <p className="hint">
+        會開啟 Google 日曆並帶入這筆事件，確認無誤後按「儲存」。只加入這一年的提醒；繳完並選「保留到明年」後，再回來加入下一年。要改日期請到「年費設定」。
+      </p>
+      <a className="primary block btn-link" href={googleCalendarUrl(ev)} target="_blank" rel="noopener noreferrer" onClick={() => setTimeout(onClose, 300)}>
+        用 Google 日曆加入
+      </a>
+      <button className="link block" onClick={download}>
+        改用行事曆檔（.ics，其他行事曆 App）
+      </button>
+    </Sheet>
   );
 }

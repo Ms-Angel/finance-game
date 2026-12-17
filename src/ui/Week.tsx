@@ -15,6 +15,7 @@ import {
 import { envIcon } from './icons';
 import { DepositPanel } from './Surplus';
 import { YearlyFields } from './Yearly';
+import { SYNC_CALENDAR_HINT } from '../core/calendar';
 import { CompanionBubble } from './Companion';
 import { COMPANION_TEXT } from '../game/companion';
 import { AmountInput, Card, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useLedger, useService } from './common';
@@ -204,6 +205,9 @@ export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClos
   const [remindOn, setRemindOn] = useState<string | undefined>(rule?.mode === 'yearly' ? rule.remindOn : undefined);
   const amt = parseAmount(amount);
   const anchorDay = Math.min(31, Math.max(1, Number.parseInt(anchor, 10) || 1));
+  // 已有續訂提醒時，改提醒日、扣款日或取消年費，要提醒同步行事曆
+  const calendarAffected =
+    rule?.mode === 'yearly' && !!rule.remindOn && (mode !== 'yearly' || amt === 0 || remindOn !== rule.remindOn || charge !== rule.chargeDate);
   const preview = amt > 0 ? rulePreview({ mode, amount: amt, anchorDay, billing, chargeDate: charge || undefined, reserve, remindOn }, svc.today()) : '';
   return (
     <Sheet onClose={onClose} label="設定預算">
@@ -245,6 +249,11 @@ export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClos
         </>
       )}
       {preview && <p className="source-line">{preview}</p>}
+      {calendarAffected && (
+        <p className="sync-hint" role="note">
+          {SYNC_CALENDAR_HINT}
+        </p>
+      )}
       <p className="hint">
         從這週（{periodLabel(period)}）開始生效，過去的週保留原本的預算。
         {mode === 'yearly' ? ' 年費不算日常預算，準備的錢跨週、跨月保留；實際繳費後才記支出。' : ''}

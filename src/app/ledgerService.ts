@@ -157,6 +157,16 @@ export class LedgerService {
     return this.clock.now().toISOString();
   }
 
+  /**
+   * 新預算規則的建立時間：同一用途同一週有多條規則時以建立時間較晚者為準，
+   * 所以一定要晚於這個用途既有的規則（時鐘停住或同一毫秒連按時也不會選錯）。
+   */
+  private ruleNow(envelopeId: string) {
+    const now = this.nowIso();
+    const last = this.data.budgetRules.filter((r) => r.envelopeId === envelopeId).reduce((m, r) => (r.createdAt > m ? r.createdAt : m), '');
+    return now > last ? now : new Date(Date.parse(last) + 1).toISOString();
+  }
+
   today() {
     return taipeiDate(this.clock.now());
   }
@@ -495,7 +505,7 @@ export class LedgerService {
   }) {
     const env = this.data.envelopes.find((e) => e.id === p.envelopeId);
     if (!env) throw new FinanceError('找不到用途');
-    const rule = makeBudgetRule(env, { ...p, id: newId(), now: this.nowIso(), effectiveFrom: this.currentPeriod().start });
+    const rule = makeBudgetRule(env, { ...p, id: newId(), now: this.ruleNow(p.envelopeId), effectiveFrom: this.currentPeriod().start });
     await this.apply({ budgetRules: [rule] });
     return rule;
   }
@@ -585,7 +595,7 @@ export class LedgerService {
       const st = reserveStatus(this.data, p.envelopeId, this.today());
       if (!st?.decide || st.decide.charge !== p.paidCharge) throw new FinanceError('這筆年費已經決定過了');
       const env = st.envelope;
-      const base = { id: newId(), now: this.nowIso(), effectiveFrom: this.currentPeriod().start, mode: 'yearly' as const };
+      const base = { id: newId(), now: this.ruleNow(p.envelopeId), effectiveFrom: this.currentPeriod().start, mode: 'yearly' as const };
       if (!p.keep) {
         const rule = makeBudgetRule(env, { ...base, amount: 0, chargeDate: p.paidCharge, reserve: st.prepare });
         await this.apply({ budgetRules: [rule] });
@@ -622,7 +632,7 @@ export class LedgerService {
       if (st.decide) throw new FinanceError('這次已經繳了，請改選「明年不列入」');
       const rule = makeBudgetRule(st.envelope, {
         id: newId(),
-        now: this.nowIso(),
+        now: this.ruleNow(p.envelopeId),
         effectiveFrom: this.currentPeriod().start,
         mode: 'yearly',
         amount: 0,
