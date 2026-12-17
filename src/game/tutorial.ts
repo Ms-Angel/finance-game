@@ -29,9 +29,10 @@ export const TUTORIAL_TASKS: TutorialTaskDef[] = [
   { id: 'first', title: '記我的第一筆', desc: '記下一筆真實的支出，例如今天的早餐。', go: '記我的第一筆' },
   { id: 'piggy', title: '建立撲滿', desc: '到「撲滿」建立一個撲滿或儲蓄目標，把每週省下的錢存進去。', go: '去建立撲滿' },
   {
-    id: 'reserve',
-    title: '準備專款',
-    desc: '保險、年費這類一年一次的大筆費用，在「用途與預算」設成年費並選「分月預留」，到期時錢就準備好了。',
+    // 第七項先用年費流程練習（Wind 12/18）。將來的專款教學用新代號，依專款資料判定，不沿用這一項的紀錄。
+    id: 'yearly',
+    title: '設定一筆年費預算',
+    desc: '選一筆年費，填好金額和扣款日，再決定要提前預留，或到期當月再安排。',
     go: '去設定年費預算',
   },
 ];
@@ -53,7 +54,8 @@ export function derivedDone(data: LedgerData, profile: GameProfile | null | unde
     available: false,
     first: txs.some((t) => t.kind === 'expense' || t.kind === 'installment_purchase'),
     piggy: envs.some((e) => e.kind === 'piggy' || e.kind === 'goal'),
-    reserve: data.budgetRules.some((r) => r.mode === 'yearly' && r.amount > 0 && spending.has(r.envelopeId)),
+    // 任何準備方式（分月預留、每週預留、到期當月再安排）都算完成
+    yearly: data.budgetRules.some((r) => r.mode === 'yearly' && r.amount > 0 && spending.has(r.envelopeId)),
   };
 }
 

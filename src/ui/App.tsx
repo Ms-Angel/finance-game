@@ -79,9 +79,9 @@ function Shell() {
     } else if (id === 'account') {
       if (done.account) go('finance', 'accounts');
       else startFirstEntry();
-    } else if (id === 'allocate' || id === 'reserve') {
+    } else if (id === 'allocate' || id === 'yearly') {
       go('finance', 'budget');
-      if (id === 'reserve') setToast('點用途的「設定預算」，週期選「每年」，準備方式選「分月預留」');
+      if (id === 'yearly') setToast('點用途的「設定預算」，選「每年」，填金額和扣款日，再選準備方式');
     } else if (id === 'available') {
       await service.setTutorialTask('available', 'done');
       go('home');

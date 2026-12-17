@@ -54,7 +54,7 @@ export interface GameProfile {
 export type TutorialIntro = 'mine' | 'practice' | 'skipped';
 
 /** 七項新手任務（順序即畫面順序） */
-export const TUTORIAL_TASK_IDS = ['character', 'account', 'allocate', 'available', 'first', 'piggy', 'reserve'] as const;
+export const TUTORIAL_TASK_IDS = ['character', 'account', 'allocate', 'available', 'first', 'piggy', 'yearly'] as const;
 export type TutorialTaskId = (typeof TUTORIAL_TASK_IDS)[number];
 /** 使用者對單項任務的標記：done 只用在「查看可用金額」這類無法從帳本推算的任務 */
 export type TutorialTaskMark = 'done' | 'skipped' | 'later';

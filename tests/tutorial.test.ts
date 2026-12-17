@@ -25,7 +25,7 @@ const states = (svc: LedgerService) => Object.fromEntries(tutorialStatus(svc.sna
 describe('七項新手任務', () => {
   it('全新帳本：只有建立角色完成，下一步是建立帳戶；沒選開始方式時首頁不顯示任務卡', async () => {
     const svc = await fresh();
-    expect(states(svc)).toEqual({ character: 'done', account: 'todo', allocate: 'todo', available: 'todo', first: 'todo', piggy: 'todo', reserve: 'todo' });
+    expect(states(svc)).toEqual({ character: 'done', account: 'todo', allocate: 'todo', available: 'todo', first: 'todo', piggy: 'todo', yearly: 'todo' });
     const list = tutorialStatus(svc.snapshot, svc.profileSnapshot);
     expect(nextTask(list)?.id).toBe('account');
     expect(showTutorialCard(svc.profileSnapshot, list)).toBe(false);
@@ -40,7 +40,18 @@ describe('七項新手任務', () => {
     expect(s.first).toBe('done');
   });
 
-  it('分配用途、撲滿、年費預算（準備專款）都從帳本推算', async () => {
+  it('設定一筆年費預算：分月預留、每週預留、到期當月再安排都算完成', async () => {
+    for (const reserve of ['monthly', 'weekly', 'due'] as const) {
+      const svc = await fresh();
+      await svc.addAccount({ name: '生活', kind: 'bank', openingBalance: 50_000 });
+      const fee = await svc.addEnvelope({ name: '翻轉天下' });
+      expect(states(svc).yearly).toBe('todo');
+      await svc.setBudget({ envelopeId: fee.id, mode: 'yearly', amount: 365, chargeDate: '2027-01-01', reserve });
+      expect(states(svc).yearly, reserve).toBe('done');
+    }
+  });
+
+  it('分配用途、撲滿、年費預算都從帳本推算', async () => {
     const svc = await fresh();
     await svc.addAccount({ name: '生活', kind: 'bank', openingBalance: 50_000 });
     const food = await svc.addEnvelope({ name: '餐費' });
@@ -50,9 +61,9 @@ describe('七項新手任務', () => {
     await svc.addEnvelope({ name: '旅行撲滿', kind: 'piggy' });
     expect(states(svc).piggy).toBe('done');
     const fee = await svc.addEnvelope({ name: '機車保險' });
-    expect(states(svc).reserve).toBe('todo');
+    expect(states(svc).yearly).toBe('todo');
     await svc.setBudget({ envelopeId: fee.id, mode: 'yearly', amount: 6_000, chargeDate: '2027-06-01', reserve: 'monthly' });
-    expect(states(svc).reserve).toBe('done');
+    expect(states(svc).yearly).toBe('done');
   });
 
   it('跳過、稍後、看過可以設定與恢復；只寫角色存檔，帳本不變', async () => {
