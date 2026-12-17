@@ -48,10 +48,24 @@ export interface GameProfile {
   /** 角色陪伴提示（選填；舊資料沒有時兩類都當作開啟）。 */
   companion?: CompanionPrefs;
   /** 新手引導（選填；沒有＝還沒選過）。intro：mine 記自己的第一筆、practice 試過範例、skipped 跳過 */
-  tutorial?: { intro?: TutorialIntro };
+  tutorial?: TutorialProgress;
 }
 
 export type TutorialIntro = 'mine' | 'practice' | 'skipped';
+
+/** 七項新手任務（順序即畫面順序） */
+export const TUTORIAL_TASK_IDS = ['character', 'account', 'allocate', 'available', 'first', 'piggy', 'reserve'] as const;
+export type TutorialTaskId = (typeof TUTORIAL_TASK_IDS)[number];
+/** 使用者對單項任務的標記：done 只用在「查看可用金額」這類無法從帳本推算的任務 */
+export type TutorialTaskMark = 'done' | 'skipped' | 'later';
+
+export interface TutorialProgress {
+  intro?: TutorialIntro;
+  /** 各任務的跳過／稍後／看過 */
+  tasks?: Partial<Record<TutorialTaskId, TutorialTaskMark>>;
+  /** 任務清單：skipped＝不在首頁顯示；shown＝從設定放回首頁 */
+  list?: 'shown' | 'skipped';
+}
 
 /** 角色陪伴：慶祝（存入、達標）與鼓勵與安慰（超支、調整）。關閉只影響角色文案與動畫。 */
 export type CompanionKind = 'celebrate' | 'comfort';

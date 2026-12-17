@@ -56,7 +56,7 @@ import {
   ALL_COLLECTIONS,
 } from '../core/types';
 import type { LedgerRepository } from '../storage/repository';
-import type { Appearance, CompanionKind, GameProfile, TutorialIntro } from '../game/types';
+import type { Appearance, CompanionKind, GameProfile, TutorialIntro, TutorialTaskId, TutorialTaskMark } from '../game/types';
 import { defaultProfile, normalizeNickname, validateProfile } from '../game/profile';
 import { companionPrefs } from '../game/companion';
 
@@ -258,6 +258,21 @@ export class LedgerService {
   async setTutorialIntro(intro: TutorialIntro) {
     const base = this.profile ?? defaultProfile(this.nowIso());
     return this.writeProfile({ ...base, tutorial: { ...base.tutorial, intro } });
+  }
+
+  /** 新手任務：跳過、稍後、看過（undefined＝清除標記，回到待完成）。只寫角色存檔。 */
+  async setTutorialTask(id: TutorialTaskId, mark: TutorialTaskMark | undefined) {
+    const base = this.profile ?? defaultProfile(this.nowIso());
+    const tasks = { ...base.tutorial?.tasks };
+    if (mark) tasks[id] = mark;
+    else delete tasks[id];
+    return this.writeProfile({ ...base, tutorial: { ...base.tutorial, tasks } });
+  }
+
+  /** 新手任務清單在首頁顯示（shown）或跳過（skipped）。 */
+  async setTutorialList(list: 'shown' | 'skipped') {
+    const base = this.profile ?? defaultProfile(this.nowIso());
+    return this.writeProfile({ ...base, tutorial: { ...base.tutorial, list } });
   }
 
   /** 衣櫃「外觀」套用：外觀與暱稱。 */

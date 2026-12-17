@@ -16,6 +16,9 @@ import { DailyBudgetCard, SettlePrompt } from './Week';
 import { PendingSurplus } from './Surplus';
 import { YearlyTodo } from './Yearly';
 import { IntroCard } from './Practice';
+import { TutorialCard } from './Tutorial';
+import { showTutorialCard, tutorialStatus } from '../game/tutorial';
+import type { TutorialTaskId } from '../game/types';
 
 /** 首頁：小屋陪伴＋本週日常預算還可用＋最近兩筆。記帳優先，小屋是旁邊的陪伴獎勵。 */
 export function Home({
@@ -26,6 +29,10 @@ export function Home({
   introLater,
   onIntroLater,
   onFirstEntry,
+  tasksLater,
+  onTasksLater,
+  onTaskGo,
+  onTasksOpen,
 }: {
   onNavigate: Navigate;
   onQuickAdd: () => void;
@@ -34,6 +41,10 @@ export function Home({
   introLater: boolean;
   onIntroLater: () => void;
   onFirstEntry: () => void;
+  tasksLater: boolean;
+  onTasksLater: () => void;
+  onTaskGo: (id: TutorialTaskId) => void;
+  onTasksOpen: () => void;
 }) {
   const data = useLedger();
   const bal = useBalances();
@@ -64,6 +75,8 @@ export function Home({
       }}
     />
   );
+  const showTasks = !showIntro && !tasksLater && showTutorialCard(profile, tutorialStatus(data, profile));
+  const tasksCard = <TutorialCard onGo={onTaskGo} onOpen={onTasksOpen} onLater={onTasksLater} />;
   const [happy, setHappy] = useState(false);
   useEffect(() => {
     if (!happy) return;
@@ -116,6 +129,8 @@ export function Home({
 
       {!hasAccounts && showIntro ? (
         introCard
+      ) : !hasAccounts && showTasks ? (
+        tasksCard
       ) : !hasAccounts ? (
         <Card title="開始使用">
           <p>先到「帳務 → 帳戶與卡費」新增現金、銀行或信用卡帳戶，並輸入目前餘額。</p>
@@ -126,6 +141,7 @@ export function Home({
       ) : (
         <>
           {showIntro && introCard}
+          {showTasks && tasksCard}
           <SettlePrompt />
           <PendingSurplus />
           <YearlyTodo onToast={onToast} />

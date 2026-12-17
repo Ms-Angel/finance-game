@@ -9,6 +9,7 @@ import { PRACTICE, PRACTICE_DB, practiceEntryOk, practiceView, seedPractice, typ
 import { DexieRepository } from '../storage/dexieRepository';
 import { AmountInput, Chip, ErrorText, Money, parseAmount, Sheet, useAction } from './common';
 import { AccountForm } from './Accounts';
+import { COMPANION_OFF_HINT } from './Tutorial';
 
 /** 首頁入口：第一次使用（沒有帳戶、還沒選過）時顯示。 */
 export function IntroCard({
@@ -37,6 +38,7 @@ export function IntroCard({
         <strong>記我的第一筆</strong>
         <small>{accountName ? `用「${accountName}」記下第一筆支出。` : '先建立自己的帳戶，接著記第一筆支出。'}</small>
       </button>
+      <p className="muted small">{COMPANION_OFF_HINT}</p>
       <div className="intro-later">
         <button className="link small" onClick={onLater}>
           稍後再說

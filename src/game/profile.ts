@@ -14,6 +14,7 @@ import {
   type AppearancePart,
   type FurnitureSlot,
   type GameProfile,
+  TUTORIAL_TASK_IDS,
 } from './types';
 
 export const NICKNAME_MAX = 10;
@@ -136,8 +137,7 @@ export function validateProfile(raw: unknown): string[] {
   )
     errors.push('收藏清單格式不正確');
   errors.push(...validateCompanion(p.companion));
-  if (p.tutorial !== undefined && (!isObj(p.tutorial) || (p.tutorial.intro !== undefined && !['mine', 'practice', 'skipped'].includes(p.tutorial.intro))))
-    errors.push('新手引導資料格式不正確');
+  if (p.tutorial !== undefined && !validTutorial(p.tutorial)) errors.push('新手引導資料格式不正確');
   return errors;
 }
 
@@ -156,4 +156,19 @@ export function summarizeProfile(p: GameProfile): ProfileSummary {
     skin: APPEARANCE.skin.find((o) => o.id === a.skinId)?.label ?? '',
     owned: p.owned.length,
   };
+}
+
+function validTutorial(t: unknown): boolean {
+  if (!isObj(t)) return false;
+  const o = t as Record<string, unknown>;
+  if (o.intro !== undefined && !['mine', 'practice', 'skipped'].includes(o.intro as string)) return false;
+  if (o.list !== undefined && o.list !== 'shown' && o.list !== 'skipped') return false;
+  if (o.tasks !== undefined) {
+    if (!isObj(o.tasks)) return false;
+    for (const [k, v] of Object.entries(o.tasks as Record<string, unknown>)) {
+      if (!(TUTORIAL_TASK_IDS as readonly string[]).includes(k)) return false;
+      if (v !== 'done' && v !== 'skipped' && v !== 'later') return false;
+    }
+  }
+  return true;
 }

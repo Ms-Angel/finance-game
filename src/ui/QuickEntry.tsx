@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { cardReserve } from '../core/cardHolds';
 import { withTransactions } from '../core/holds';
 import { makeExpense } from '../core/ledger';
-import type { LedgerData } from '../core/types';
+import type { Account, LedgerData } from '../core/types';
 import { cardFeeLabel, HoldsChange, TransferSource, transferEnvelope, useHolds } from './AccountHolds';
 import {
   ACCOUNT_ICON,
@@ -203,8 +203,10 @@ export function QuickEntry({
       <label className="field-label" htmlFor="qe-amount">金額</label>
       <AmountInput id="qe-amount" value={amount} onChange={setAmount} autoFocus />
 
-      {guided && mode === 'expense' && spendEnvs.length === 0 && (
-        <p className="hint guide-hint" role="note">還沒有設定用途也沒關係，這筆先記在「待安排」，之後可以再安排用途。</p>
+      {mode === 'expense' && !envelopeId && (guided || spendEnvs.length === 0) && (
+        <p className="hint guide-hint" role="note">
+          {unassignedHint(account, amt, spendEnvs.length > 0)}
+        </p>
       )}
       {(mode === 'expense' || mode === 'refund') && (
         <>
@@ -310,4 +312,13 @@ export function QuickEntry({
       </button>
     </Sheet>
   );
+}
+
+/** 還沒選用途（待安排）時說清楚：儲存後從哪個帳戶扣多少錢、預算算在哪裡。 */
+function unassignedHint(account: Account | undefined, amt: number, hasEnvs: boolean): string {
+  const name = account ? `「${account.name}」` : '付款帳戶';
+  const money = amt > 0 ? `$${amt.toLocaleString()}` : '這筆金額';
+  const effect = account?.kind === 'credit_card' ? `儲存後${name}的卡費會多 ${money}` : `儲存後會從${name}扣 ${money}`;
+  const lead = hasEnvs ? '沒有選用途，' : '還沒有設定用途也沒關係，';
+  return `${lead}${effect}，這筆先算在「待安排」，之後可以再安排用途。`;
 }

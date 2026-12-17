@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { tutorialStatus } from '../game/tutorial';
 import type { RestoreStage } from '../app/ledgerService';
 import type { RestoreReport } from '../core/restoreCheck';
 import { backupFileName, inspectBackup, type ImportCheck, type LedgerSummary } from '../core/backup';
@@ -17,7 +18,17 @@ import { companionSummary } from '../game/companion';
 
 const LAST_EXPORT_KEY = 'fg.lastExportAt';
 
-export function Settings({ onNavigate, onToast, onPractice }: { onNavigate: Navigate; onToast: (m: string) => void; onPractice: () => void }) {
+export function Settings({
+  onNavigate,
+  onToast,
+  onPractice,
+  onTasks,
+}: {
+  onNavigate: Navigate;
+  onToast: (m: string) => void;
+  onPractice: () => void;
+  onTasks: () => void;
+}) {
   const svc = useService();
   const [weekOpen, setWeekOpen] = useState(false);
   const [wardrobe, setWardrobe] = useState(false);
@@ -79,6 +90,14 @@ export function Settings({ onNavigate, onToast, onPractice }: { onNavigate: Navi
           <button onClick={() => setWardrobe(true)}>
             <span>角色暱稱與外觀</span>
             <span className="setting-value">{profile?.nickname || '未取暱稱'}（修改）›</span>
+          </button>
+        </li>
+        <li>
+          <button onClick={onTasks}>
+            <span>新手教學：任務清單</span>
+            <span className="setting-value">
+              {tutorialStatus(data, profile).filter((t) => t.state === 'done').length}/7 完成 ›
+            </span>
           </button>
         </li>
         <li>
