@@ -151,7 +151,7 @@ describe('月繳手機費與年度紅包', () => {
     expect(billStatus(svc.snapshot, phone.id, '2027-01-06')).toMatchObject({ spent: 0, pending: 1_399 });
     await svc.setBudget({ envelopeId: red.id, mode: 'yearly', amount: 12_000, chargeDate: '2027-02-06', reserve: 'monthly' });
     expect(rulePreview(svc.snapshot.budgetRules.at(-1)!, '2026-12-16')).toBe(
-      '每月預留約 6,000 元（共 2 次），扣款日 2027/02/06 前存滿 12,000 元・實際扣款時才記支出',
+      '還有 2 次月預算可以準備，建議每月 6,000 元，扣款日 2027/2/6 前存滿 12,000 元・實際繳費後才記支出',
     );
     const st = reserveStatus(svc.snapshot, red.id, svc.today())!;
     expect([st.per, st.due, st.pending]).toEqual([6_000, 6_000, 6_000]);

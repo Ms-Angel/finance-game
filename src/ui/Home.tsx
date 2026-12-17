@@ -14,6 +14,7 @@ import { DEFAULT_APPEARANCE } from '../game/catalog';
 import { TxRow } from './TxRow';
 import { DailyBudgetCard, SettlePrompt } from './Week';
 import { PendingSurplus } from './Surplus';
+import { YearlyTodo } from './Yearly';
 
 /** 首頁：小屋陪伴＋本週日常預算還可用＋最近兩筆。記帳優先，小屋是旁邊的陪伴獎勵。 */
 export function Home({ onNavigate, onQuickAdd, onToast }: { onNavigate: Navigate; onQuickAdd: () => void; onToast: (msg: string) => void }) {
@@ -88,6 +89,7 @@ export function Home({ onNavigate, onQuickAdd, onToast }: { onNavigate: Navigate
         <>
           <SettlePrompt />
           <PendingSurplus />
+          <YearlyTodo onToast={onToast} />
           <DailyReviewCard />
           <DailyBudgetCard onOpenBudget={() => onNavigate('finance', 'budget')} />
           {(negatives.length > 0 || backfill > 0) && (

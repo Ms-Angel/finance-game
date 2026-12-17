@@ -14,6 +14,7 @@ import {
 } from '../core/week';
 import { envIcon } from './icons';
 import { DepositPanel } from './Surplus';
+import { YearlyFields } from './Yearly';
 import { CompanionBubble } from './Companion';
 import { COMPANION_TEXT } from '../game/companion';
 import { AmountInput, Card, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useLedger, useService } from './common';
@@ -199,10 +200,11 @@ export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClos
   const [anchor, setAnchor] = useState(String(rule?.anchorDay ?? 1));
   const [billing, setBilling] = useState<'spread' | 'bill'>(rule?.billing ?? 'spread');
   const [charge, setCharge] = useState(rule?.chargeDate ?? '');
-  const [reserve, setReserve] = useState<'monthly' | 'weekly'>(rule?.reserve ?? 'monthly');
+  const [reserve, setReserve] = useState<'monthly' | 'weekly' | 'due'>(rule?.reserve ?? 'monthly');
+  const [remindOn, setRemindOn] = useState<string | undefined>(rule?.mode === 'yearly' ? rule.remindOn : undefined);
   const amt = parseAmount(amount);
   const anchorDay = Math.min(31, Math.max(1, Number.parseInt(anchor, 10) || 1));
-  const preview = amt > 0 ? rulePreview({ mode, amount: amt, anchorDay, billing, chargeDate: charge || undefined, reserve }, svc.today()) : '';
+  const preview = amt > 0 ? rulePreview({ mode, amount: amt, anchorDay, billing, chargeDate: charge || undefined, reserve, remindOn }, svc.today()) : '';
   return (
     <Sheet onClose={onClose} label="設定預算">
       <h2 className="sheet-title">{envelope.name} 的預算</h2>
@@ -239,21 +241,13 @@ export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClos
             <span className="field-label">下次扣款日</span>
             <input type="date" value={charge} onChange={(e) => setCharge(e.target.value)} />
           </label>
-          <span className="field-label">預留方式</span>
-          <div className="chips">
-            <Chip active={reserve === 'monthly'} onClick={() => setReserve('monthly')}>
-              每月預留
-            </Chip>
-            <Chip active={reserve === 'weekly'} onClick={() => setReserve('weekly')}>
-              每週預留
-            </Chip>
-          </div>
+          <YearlyFields charge={charge} prepare={reserve} onPrepare={setReserve} remindOn={remindOn} onRemind={setRemindOn} />
         </>
       )}
       {preview && <p className="source-line">{preview}</p>}
       <p className="hint">
         從這週（{periodLabel(period)}）開始生效，過去的週保留原本的預算。
-        {mode === 'yearly' ? ' 年費不算日常預算，預留的錢跨週、跨月保留。' : ''}
+        {mode === 'yearly' ? ' 年費不算日常預算，準備的錢跨週、跨月保留；實際繳費後才記支出。' : ''}
         設為 0 即取消預算。
       </p>
       <ErrorText error={error} />
@@ -271,6 +265,7 @@ export function BudgetEditor({ envelope, onClose }: { envelope: Envelope; onClos
                 billing: mode === 'monthly' ? billing : undefined,
                 chargeDate: mode === 'yearly' ? charge : undefined,
                 reserve: mode === 'yearly' ? reserve : undefined,
+                remindOn: mode === 'yearly' ? remindOn : undefined,
               }),
             )
           )

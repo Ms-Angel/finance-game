@@ -38,10 +38,11 @@ import {
   makeTransfer,
   type TxBase, makeHoldAssignment } from '../core/ledger';
 import { assignHolds, migrateHolds, withTransactions } from '../core/holds';
-import { isCashLike } from '../core/ledger';
+import { computeBalances, isCashLike } from '../core/ledger';
 import { cardReserve, makeReserveTopUp } from '../core/cardHolds';
 import { assertInt, FinanceError, taipeiDate } from '../core/money';
-import { isDailyDeposit, isPlanTx, makeAdjust, makeArrange, reserveStatus, type AdjustSource, type ArrangeInput } from '../core/plan';
+import { isDailyDeposit, isPlanTx, makeAdjust, makeArrange, type AdjustSource, type ArrangeInput } from '../core/plan';
+import { feeName, paymentFor, reserveStatus, yearlyRef } from '../core/yearly';
 import { findOpeningBalance, readTxFields, rebuildTransaction, type TxFields } from '../core/edit';
 import {
   SCHEMA_VERSION,
@@ -489,7 +490,8 @@ export class LedgerService {
     anchorDay?: number;
     billing?: 'spread' | 'bill';
     chargeDate?: string;
-    reserve?: 'monthly' | 'weekly';
+    reserve?: 'monthly' | 'weekly' | 'due';
+    remindOn?: string;
   }) {
     const env = this.data.envelopes.find((e) => e.id === p.envelopeId);
     if (!env) throw new FinanceError('找不到用途');
@@ -524,13 +526,114 @@ export class LedgerService {
     });
   }
 
-  /** 年費：把到今天應預留、還沒撥進來的金額，從未分配撥到年費分帳。 */
-  reserveYearly(envelopeId: string) {
+  /**
+   * 年費：從待安排撥進年費用途。amount 不填＝目前建議的金額；可以只撥一部分，之後按剩餘金額與期數重算建議。
+   */
+  reserveYearly(envelopeId: string, amount?: number) {
     return this.serial(async () => {
       const st = reserveStatus(this.data, envelopeId, this.today());
       if (!st) throw new FinanceError('這個用途沒有年費設定');
-      if (!st.pending) throw new FinanceError('目前不需要再預留');
-      return this.allocate({ toEnvelopeId: envelopeId, amount: st.pending, memo: `${st.envelope.name}預留` });
+      if (st.decide) throw new FinanceError('今年已經繳了，請先決定明年要不要列入');
+      const amt = amount ?? st.pending;
+      if (!amt) throw new FinanceError('目前不需要再預留');
+      return this.allocate({ toEnvelopeId: envelopeId, amount: amt, memo: `${st.envelope.name}預留` });
+    });
+  }
+
+  /**
+   * 記下這次年費的實際扣款（一筆支出，ref＝yearly:<用途>:<扣款日>）。
+   * 已準備的錢不夠時，差額先從待安排撥進年費用途，再記支出；兩筆一起寫入。
+   * opId 重送只記一次；這次年費已經記過也不會再記。
+   */
+  payYearly(p: { opId: string; envelopeId: string; charge: string; accountId: string; amount: number; date?: string }) {
+    return this.serial(async () => {
+      const done = this.data.transactions.find((t) => t.id === p.opId);
+      if (done) return done;
+      const st = reserveStatus(this.data, p.envelopeId, this.today());
+      if (!st) throw new FinanceError('這個用途沒有年費設定');
+      if (st.charge !== p.charge || st.decide || paymentFor(this.data, p.envelopeId, p.charge)) throw new FinanceError('這次年費已經記過了');
+      const date = p.date ?? this.today();
+      if (date > this.today()) throw new FinanceError('還沒到的日子不能記扣款');
+      const name = st.envelope.name;
+      const gap = Math.max(0, p.amount - st.reserved);
+      const cover = Math.min(gap, Math.max(0, computeBalances(this.data).unassigned));
+      const txs: Transaction[] = [];
+      let draft = this.data;
+      if (cover > 0) {
+        const c = makeAllocation(draft, { id: `${p.opId}-cover`, date, memo: `${feeName(name)}不足，從待安排補`, now: this.nowIso() }, { toEnvelopeId: p.envelopeId, amount: cover });
+        txs.push(c);
+        draft = { ...draft, transactions: [...draft.transactions, c] };
+      }
+      const e = makeExpense(draft, { id: p.opId, date, memo: feeName(name), now: this.nowIso() }, { accountId: p.accountId, envelopeId: p.envelopeId, amount: p.amount });
+      txs.push({ ...e, ref: yearlyRef(p.envelopeId, p.charge) });
+      await this.apply({ transactions: txs });
+      return txs[txs.length - 1];
+    });
+  }
+
+  /**
+   * 繳完後決定明年：keep＝保留到明年（可修改扣款日、金額、準備方式、提醒）；否則明年不列入（年費結束）。
+   * 今年那筆扣款早已存好，這裡只寫預算規則；已決定過就不再動作。
+   */
+  decideYearly(
+    p: { envelopeId: string; paidCharge: string } & (
+      | { keep: true; chargeDate: string; amount: number; reserve: 'monthly' | 'weekly' | 'due'; remindOn?: string }
+      | { keep: false }
+    ),
+  ) {
+    return this.serial(async () => {
+      const st = reserveStatus(this.data, p.envelopeId, this.today());
+      if (!st?.decide || st.decide.charge !== p.paidCharge) throw new FinanceError('這筆年費已經決定過了');
+      const env = st.envelope;
+      const base = { id: newId(), now: this.nowIso(), effectiveFrom: this.currentPeriod().start, mode: 'yearly' as const };
+      if (!p.keep) {
+        const rule = makeBudgetRule(env, { ...base, amount: 0, chargeDate: p.paidCharge, reserve: st.prepare });
+        await this.apply({ budgetRules: [rule] });
+        return rule;
+      }
+      if (!(p.chargeDate > p.paidCharge)) throw new FinanceError('下次扣款日要在這次扣款日之後');
+      if (!(p.amount > 0)) throw new FinanceError('請輸入年費金額');
+      const rule = makeBudgetRule(env, { ...base, amount: p.amount, chargeDate: p.chargeDate, reserve: p.reserve, remindOn: p.remindOn });
+      await this.apply({ budgetRules: [rule] });
+      return rule;
+    });
+  }
+
+  /** 續訂提醒：決定繼續訂閱，這一次不再提醒。 */
+  confirmYearly(envelopeId: string, charge: string) {
+    return this.serial(async () => {
+      const st = reserveStatus(this.data, envelopeId, this.today());
+      if (!st || st.charge !== charge) throw new FinanceError('找不到這次年費');
+      if (st.renewConfirmed) return st.rule;
+      const rule = { ...st.rule, remindDoneFor: charge };
+      await this.apply({ budgetRules: [rule] });
+      return rule;
+    });
+  }
+
+  /**
+   * 不續訂（例如已在平台取消訂閱）：結束這筆年費，不產生支出。
+   * returnReserved：把年費用途裡已準備的錢退回待安排。
+   */
+  endYearly(p: { envelopeId: string; charge: string; returnReserved: boolean }) {
+    return this.serial(async () => {
+      const st = reserveStatus(this.data, p.envelopeId, this.today());
+      if (!st || st.charge !== p.charge) throw new FinanceError('這筆年費已經結束了');
+      if (st.decide) throw new FinanceError('這次已經繳了，請改選「明年不列入」');
+      const rule = makeBudgetRule(st.envelope, {
+        id: newId(),
+        now: this.nowIso(),
+        effectiveFrom: this.currentPeriod().start,
+        mode: 'yearly',
+        amount: 0,
+        chargeDate: st.rule.chargeDate,
+        reserve: st.prepare,
+      });
+      const transactions: Transaction[] = [];
+      if (p.returnReserved && st.reserved > 0)
+        transactions.push(makeAllocation(this.data, this.base(undefined, `${st.envelope.name}不續訂，退回待安排`), { fromEnvelopeId: p.envelopeId, amount: st.reserved }));
+      await this.apply({ budgetRules: [rule], transactions });
+      return rule;
     });
   }
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { addDays, shortDate } from '../core/dates';
-import { dayStatus, monthlyBills, planAdjust, planArrange, reserveStatus, yearlyEnvelopes, type AdjustSource, type ReserveStatus } from '../core/plan';
+import { dayStatus, monthlyBills, planAdjust, planArrange, type AdjustSource } from '../core/plan';
 import type { Envelope } from '../core/types';
 import { budgetLines, monthCycle, spentIn } from '../core/week';
 import { AmountInput, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
@@ -371,97 +371,4 @@ export function BillCards({ onToast }: { onToast: (m: string) => void }) {
   );
 }
 
-/** 年費預留卡：已預留多少、下次扣款日、本期該預留多少。 */
-export function YearlyCards({ onToast }: { onToast: (m: string) => void }) {
-  const data = useLedger();
-  const svc = useService();
-  const list = yearlyEnvelopes(data, svc.today());
-  const [charge, setCharge] = useState<ReserveStatus | null>(null);
-  const { error, run } = useAction();
-  if (!list.length) return null;
-  return (
-    <>
-      {list.map((st) => (
-        <section key={st.envelope.id} className="card budget-card yearly-card">
-          <div className="budget-head">
-            <IconTile icon={envIcon(st.envelope)} tone="blue" />
-            <span className="grow">
-              <strong>{st.envelope.name}（年費）</strong>
-              <small className="muted">
-                扣款日 {st.charge.slice(0, 4)}/{shortDate(st.charge)}・{st.rule.reserve === 'weekly' ? '每週' : '每月'}預留約 ${st.per.toLocaleString()}
-              </small>
-            </span>
-            <span className="budget-left">
-              <Money value={st.reserved} />
-            </span>
-          </div>
-          <div className="bar" aria-hidden>
-            <span style={{ width: `${Math.min(100, (st.reserved / st.rule.amount) * 100)}%` }} />
-          </div>
-          <div className="budget-foot">
-            <small className="muted">
-              已預留 ${st.reserved.toLocaleString()} / ${st.rule.amount.toLocaleString()}・到今天應預留 ${st.due.toLocaleString()}・跨週跨月保留，不算日常預算
-            </small>
-          </div>
-          {st.pending > 0 && (
-            <button
-              className="secondary block"
-              onClick={() => run(async () => {
-                await svc.reserveYearly(st.envelope.id);
-                onToast(`${st.envelope.name}已預留 $${st.pending.toLocaleString()}`);
-              })}
-            >
-              從待安排預留 ${st.pending.toLocaleString()}
-            </button>
-          )}
-          {st.chargeDue && (
-            <button className="primary block" onClick={() => setCharge(st)}>
-              今天扣款：記這筆 ${st.rule.amount.toLocaleString()} 支出
-            </button>
-          )}
-        </section>
-      ))}
-      <ErrorText error={error} />
-      {charge && <ChargeSheet st={charge} onClose={() => setCharge(null)} onToast={onToast} />}
-    </>
-  );
-}
 
-function ChargeSheet({ st, onClose, onToast }: { st: ReserveStatus; onClose: () => void; onToast: (m: string) => void }) {
-  const data = useLedger();
-  const svc = useService();
-  const { error, busy, run } = useAction();
-  const accounts = data.accounts.filter((a) => !a.archivedAt);
-  const [acc, setAcc] = useState(accounts[0]?.id ?? '');
-  const [amount, setAmount] = useState(String(st.rule.amount));
-  return (
-    <Sheet onClose={onClose} label="記錄年費扣款">
-      <h2 className="sheet-title">{st.envelope.name} 扣款</h2>
-      <AmountInput value={amount} onChange={setAmount} />
-      <span className="field-label">付款帳戶</span>
-      <div className="chips">
-        {accounts.map((a) => (
-          <Chip key={a.id} active={acc === a.id} onClick={() => setAcc(a.id)}>
-            {a.name}
-          </Chip>
-        ))}
-      </div>
-      <p className="hint">實際扣款時才記支出，從已預留的 ${st.reserved.toLocaleString()} 扣。</p>
-      <ErrorText error={error} />
-      <button
-        className="primary block"
-        disabled={busy}
-        onClick={async () => {
-          if (await run(() => svc.expense({ accountId: acc, envelopeId: st.envelope.id, amount: parseAmount(amount), memo: `${st.envelope.name}年費` }))) {
-            onToast(`已記下${st.envelope.name}年費`);
-            onClose();
-          }
-        }}
-      >
-        記下扣款
-      </button>
-    </Sheet>
-  );
-}
-
-export { reserveStatus };

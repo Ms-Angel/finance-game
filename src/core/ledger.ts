@@ -395,6 +395,8 @@ export function validateLedger(
     if (!envIds.has(r.envelopeId)) errors.push('預算規則指向不存在的用途');
     if (!isInt(r.amount) || r.amount < 0 || !isDateString(r.effectiveFrom) || !['weekly', 'daily', 'monthly', 'yearly'].includes(r.mode))
       errors.push('預算規則格式錯誤');
+    else if (r.mode === 'yearly' && ((r.reserve !== undefined && !['monthly', 'weekly', 'due'].includes(r.reserve)) || (r.remindOn !== undefined && !isDateString(r.remindOn))))
+      errors.push('年費設定格式錯誤');
   }
   for (const st of data.settlements ?? []) {
     if (!isDateString(st.periodStart) || !isDateString(st.periodEnd) || !Array.isArray(st.lines) || !Array.isArray(st.reviews))

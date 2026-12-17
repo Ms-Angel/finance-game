@@ -1993,3 +1993,70 @@ button.primary.card-pay {
   line-height: 1.5;
   text-align: left;
 }
+
+/* 年費：準備方式、續訂提醒、明年要不要列入 */
+.yearly-line {
+  margin: 0;
+}
+.yearly-line.due {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--color-warning-bg);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.yearly-line.due small {
+  color: var(--color-text-muted);
+}
+.yearly-todo,
+.decide-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--color-blue-soft);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.decide-box {
+  background: var(--color-primary-soft);
+}
+.row-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.row-btns > button {
+  flex: 1;
+}
+.decide-sum {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 4px 0;
+}
+.decide-sum dt {
+  color: var(--color-text-muted);
+}
+.decide-sum dd {
+  margin: 0;
+  font-weight: 600;
+}
+.decide-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.decide-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.todo-item + .todo-item {
+  margin-top: 8px;
+}

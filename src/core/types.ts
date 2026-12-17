@@ -122,7 +122,12 @@ export interface BudgetRule {
   /** 月預算：spread＝平均到每天（像餐費）；bill＝帳單一次扣（像手機費），不算日常預算 */
   billing?: 'spread' | 'bill';
   chargeDate?: string;
-  reserve?: 'monthly' | 'weekly';
+  /** 年費準備方式：monthly 分月預留、weekly 每週預留、due 到期當月再安排（平常不撥錢） */
+  reserve?: 'monthly' | 'weekly' | 'due';
+  /** 年費續訂提醒日（對應 chargeDate；之後每年同樣提前幾天）。沒有＝不提醒 */
+  remindOn?: string;
+  /** 已按「繼續訂閱」的那次扣款日（不再提醒這一次） */
+  remindDoneFor?: string;
   amount: number;
   effectiveFrom: string;
   createdAt: string;

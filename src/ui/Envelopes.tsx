@@ -7,7 +7,8 @@ import { backfillItems, dailySummary } from '../core/week';
 import { AmountInput, Card, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService, ACCOUNT_ICON, Chip } from './common';
 import { envIcon, IconTile } from './icons';
 import { PendingSurplus } from './Surplus';
-import { BillCards, MonthLine, TodayLine, YearlyCards } from './DayPlan';
+import { BillCards, MonthLine, TodayLine } from './DayPlan';
+import { YearlyCards } from './Yearly';
 import { monthlyBills, yearlyEnvelopes } from '../core/plan';
 import { BackfillList, Bar, BudgetEditor, budgetText, SettlePrompt } from './Week';
 

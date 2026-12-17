@@ -133,13 +133,20 @@ export function makeBudgetRule(
     anchorDay?: number;
     billing?: 'spread' | 'bill';
     chargeDate?: string;
-    reserve?: 'monthly' | 'weekly';
+    reserve?: 'monthly' | 'weekly' | 'due';
+    remindOn?: string;
   },
 ): BudgetRule {
   if (!['daily', 'weekly', 'monthly', 'yearly'].includes(p.mode)) throw new FinanceError('預算週期錯誤');
   if (p.mode === 'monthly' && p.anchorDay !== undefined && (!Number.isInteger(p.anchorDay) || p.anchorDay < 1 || p.anchorDay > 31))
     throw new FinanceError('起算日請填 1～31');
   if (p.mode === 'yearly' && (!p.chargeDate || !isDateString(p.chargeDate))) throw new FinanceError('請設定扣款日');
+  if (p.mode === 'yearly' && p.reserve !== undefined && !['monthly', 'weekly', 'due'].includes(p.reserve)) throw new FinanceError('請選擇準備方式');
+  if (p.mode === 'yearly' && p.remindOn !== undefined) {
+    if (!isDateString(p.remindOn)) throw new FinanceError('提醒日期格式錯誤');
+    if (p.remindOn > p.chargeDate!) throw new FinanceError('提醒日要在扣款日當天或之前');
+    if (p.remindOn < addDays(p.chargeDate!, -364)) throw new FinanceError('提醒日要在扣款日前一年內');
+  }
   assertInt(p.amount, '預算');
   if (p.amount < 0) throw new FinanceError('預算不能為負');
   if (envelope.kind !== 'spending') throw new FinanceError('只有用途可以設定每週預算');
@@ -152,6 +159,7 @@ export function makeBudgetRule(
   if (p.mode === 'yearly') {
     rule.chargeDate = p.chargeDate;
     rule.reserve = p.reserve ?? 'monthly';
+    if (p.remindOn) rule.remindOn = p.remindOn;
   }
   return rule;
 }
