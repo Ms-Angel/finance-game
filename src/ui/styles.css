@@ -1943,3 +1943,53 @@ button.primary.card-pay {
 @media (prefers-reduced-motion: reduce) {
   .companion, .companion-img, .companion-sparkles span { animation: none !important; }
 }
+
+/* 第 2 批：昨天回顧 */
+.review-card {
+  text-align: left;
+  gap: 4px;
+}
+.review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--color-green-soft);
+  color: var(--color-positive);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.review-line {
+  margin: 2px 0;
+}
+.review-result {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.review-result.good {
+  color: var(--color-positive);
+}
+.review-result.over {
+  color: var(--color-primary);
+}
+.review-lines {
+  margin: 2px 0;
+  padding-left: 1.1em;
+}
+.toast {
+  white-space: pre-line;
+  pointer-events: none;
+}
+.toast-multi {
+  width: calc(100vw - 32px);
+  max-width: 420px;
+  border-radius: 16px;
+  padding: 12px 16px;
+  line-height: 1.5;
+  text-align: left;
+}

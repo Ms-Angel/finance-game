@@ -40,7 +40,8 @@ function Shell() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2400);
+    // 多行的調整結果停久一點，仍不擋操作
+    const t = setTimeout(() => setToast(null), toast.includes('\n') ? 5000 : 2400);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -69,7 +70,7 @@ function Shell() {
       </main>
 
       {toast && (
-        <div className="toast" role="status">
+        <div className={toast.includes('\n') ? 'toast toast-multi' : 'toast'} role="status">
           {toast}
         </div>
       )}

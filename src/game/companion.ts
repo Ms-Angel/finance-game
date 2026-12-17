@@ -33,6 +33,9 @@ export const COMPANION_TEXT = {
   overDay: (amount: number) => `今天比預計多花了 ${amount.toLocaleString()} 元，這週還有調整的空間。`,
   overWeek: () => '這週比預計多花了一些，下週可以重新安排，生活本來就會有變化。',
   later: () => '先放著也沒關係，週末再一起決定。',
+  adjusted: () => '計畫可以調整，生活也可以保有彈性。',
+  yesterdayAchieved: () => '昨天有抓好預算，做得很棒！',
+  yesterdayOver: (amount: number) => `昨天比預計多花了 ${amount.toLocaleString()} 元，今天又是新的一天。`,
 } as const;
 
 /** 驗證選填欄位：沒有就略過；有就要是正確格式。 */

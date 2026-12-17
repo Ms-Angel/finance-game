@@ -1,3 +1,4 @@
+import { DailyReviewCard } from './DailyReview';
 import { useEffect, useState } from 'react';
 import { diffDays } from '../core/dates';
 import { activeTransactions } from '../core/ledger';
@@ -87,6 +88,7 @@ export function Home({ onNavigate, onQuickAdd, onToast }: { onNavigate: Navigate
         <>
           <SettlePrompt />
           <PendingSurplus />
+          <DailyReviewCard />
           <DailyBudgetCard onOpenBudget={() => onNavigate('finance', 'budget')} />
           {(negatives.length > 0 || backfill > 0) && (
             <button className="pill-warning" onClick={() => onNavigate('finance', 'budget')}>

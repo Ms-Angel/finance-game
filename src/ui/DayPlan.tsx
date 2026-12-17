@@ -5,7 +5,7 @@ import type { Envelope } from '../core/types';
 import { budgetLines, monthCycle, spentIn } from '../core/week';
 import { AmountInput, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
 import { envIcon, IconTile } from './icons';
-import { CompanionBubble } from './Companion';
+import { CompanionBubble, useCompanion } from './Companion';
 import { COMPANION_TEXT } from '../game/companion';
 import { DepositResult, starsBefore } from './Surplus';
 
@@ -105,6 +105,7 @@ export function AdjustSheet({ envelope, onClose, onToast }: { envelope: Envelope
   const others = budgetLines(data, svc.currentPeriod()).filter((l) => l.envelope.id !== envelope.id);
   const [other, setOther] = useState(others[0]?.envelope.id ?? '');
   const [opId] = useState(() => svc.newOperationId());
+  const companion = useCompanion();
   const amt = parseAmount(amount);
   const source: AdjustSource = kind === 'envelope' ? { kind, envelopeId: other } : { kind };
   const plan = useMemo(() => {
@@ -167,7 +168,14 @@ export function AdjustSheet({ envelope, onClose, onToast }: { envelope: Envelope
         disabled={busy || !plan || typeof plan === 'string'}
         onClick={async () => {
           if (await run(() => svc.adjustDay({ opId, envelopeId: envelope.id, newAmount: amt, source }))) {
-            onToast(`今天${envelope.name}預算改成 $${amt.toLocaleString()}`);
+            // 調整結果一律顯示；開啟「顯示鼓勵與安慰」時再加一句鼓勵
+            const after = dayStatus(svc.snapshot, envelope.id, today);
+            const lines = [
+              `今天${envelope.name}預算 $${st.budget.toLocaleString()} → $${amt.toLocaleString()}（今天剩 $${(after?.left ?? amt - st.spent).toLocaleString()}）`,
+              typeof plan === 'object' && plan ? plan.from : '',
+            ];
+            if (companion.comfort) lines.push(COMPANION_TEXT.adjusted());
+            onToast(lines.filter(Boolean).join('\n'));
             onClose();
           }
         }}
