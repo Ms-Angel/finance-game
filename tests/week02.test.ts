@@ -1,11 +1,15 @@
 /**
  * Week 02 財務核心驗收：週與過渡週（D1、D2）、週結算（F03、F06）、信用卡與分期（D3、D4、F05）、
- * 補記已結算週（D5）、儲蓄目標積分（D6、F07）。所有金額皆為虛構測試資料。
+ * 補記已結算週（D5）、儲蓄目標里程碑（D6、F07；R4 起階段不發點）。所有金額皆為虛構測試資料。
  */
+import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { LedgerService } from '../src/app/ledgerService';
 import { buildSchedule, cardStatus, statementOnOrAfter } from '../src/core/card';
-import { pointsBalance } from '../src/core/goals';
+import { goalProgress, pointsBalance } from '../src/core/goals';
+import { inspectBackup } from '../src/core/backup';
+import { DexieRepository } from '../src/storage/dexieRepository';
+import beforeR4 from './fixtures/d6_before_r4/fictional_export_3b8e226.json';
 import { computeBalances } from '../src/core/ledger';
 import { depositable } from '../src/core/surplus';
 import { backfillItems, budgetLines, periodFor, spentIn, unsettledPeriods } from '../src/core/week';
@@ -309,38 +313,82 @@ describe('D5 補記已結算週', () => {
   });
 });
 
-describe('D6 儲蓄目標積分（F07）', () => {
-  it('首階段 1,000：存入、提領、再存入只授予一次積分', async () => {
+describe('D6 儲蓄目標里程碑（F07；R4：新達成的階段只給星星）', () => {
+  it('首階段 1,000：存入、提領、再存入都不發積分，星星照亮', async () => {
     const { svc } = await setup();
     const goal = await svc.createGoal({ name: '機車輪胎基金', target: 5_000, stageCount: 5 });
     expect(goal.stages).toEqual([1_000, 2_000, 3_000, 4_000, 5_000]);
     await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 1_000 });
-    expect(pointsBalance(svc.snapshot.rewards)).toBe(100);
+    expect(goalProgress(svc.snapshot, goal, 1_000).reached).toBe(1);
     await svc.allocate({ fromEnvelopeId: goal.envelopeId, amount: 1_000 }); // 真正提領
-    expect(pointsBalance(svc.snapshot.rewards)).toBe(100);
-    await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 1_000 });
-    expect(svc.snapshot.rewards).toHaveLength(1);
+    await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 5_000 }); // 全部階段達成
+    expect(goalProgress(svc.snapshot, goal, 5_000).reached).toBe(5);
+    expect(svc.snapshot.rewards).toHaveLength(0);
+    expect(pointsBalance(svc.snapshot.rewards)).toBe(0);
   });
 
-  it('誤記刪除：收回該階段積分；之後真的存到再發一次', async () => {
-    const { svc } = await setup();
+  it('達標後重開 App 不補發階段點數', async () => {
+    const { svc, reopen } = await setup();
     const goal = await svc.createGoal({ name: '旅遊基金', target: 2_000, stages: [1_000, 2_000] });
-    await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 1_000 });
-    const wrong = await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 1_000 }); // 重複輸入
-    expect(pointsBalance(svc.snapshot.rewards)).toBe(200);
-    await svc.deleteTransaction(wrong.id);
+    await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 2_000 });
+    const again = await reopen('2026-12-15');
+    await again.allocate({ toEnvelopeId: goal.envelopeId, amount: 1 }); // 重開後第一次寫入會跑一次獎勵核對
+    const third = await reopen('2026-12-16');
+    expect(third.snapshot.rewards).toHaveLength(0);
+  });
+});
+
+describe('R4：還原 R4 之前（3b8e226）的備份', () => {
+  // 3b8e226 產生的虛構備份：第 1 階段已發 100 點；第 2 階段因重複輸入發了又收回；最高餘額 1,000
+  async function restored() {
+    const dbName = `r4-${crypto.randomUUID()}`;
+    const svc = new LedgerService(new DexieRepository(dbName), clockAt('2026-12-18'));
+    await svc.init();
+    const check = await inspectBackup(JSON.stringify(beforeR4), svc.snapshot, svc.profileSnapshot);
+    if (!check.ok) throw new Error(check.errors.join());
+    await svc.restore(check.backup);
+    const reopen = async () => {
+      const next = new LedgerService(new DexieRepository(dbName), clockAt('2026-12-18'));
+      await next.init();
+      return next;
+    };
+    return { svc, reopen, goal: svc.snapshot.goals[0] };
+  }
+
+  it('既有合法點數與紀錄原樣保留', async () => {
+    const { svc, reopen } = await restored();
+    expect(svc.snapshot.rewards).toEqual(beforeR4.data.rewards);
     expect(pointsBalance(svc.snapshot.rewards)).toBe(100);
-    expect(svc.snapshot.rewards.filter((r) => r.reversesId)).toHaveLength(1);
-    await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 1_000 });
-    expect(pointsBalance(svc.snapshot.rewards)).toBe(200);
+    const again = await reopen();
+    expect(again.snapshot.rewards).toEqual(beforeR4.data.rewards);
   });
 
-  it('真正提領後再刪掉一筆無關的誤記，已達成的階段不收回', async () => {
-    const { svc, food } = await setup();
-    const goal = await svc.createGoal({ name: '轉職基金', target: 1_000 });
+  it('還原後再達成第 2、3 階段：只亮星星，不補發', async () => {
+    const { svc, reopen, goal } = await restored();
+    await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 2_000 });
+    expect(goalProgress(svc.snapshot, goal, 3_000).reached).toBe(3);
+    expect(svc.snapshot.rewards).toHaveLength(3);
+    expect(pointsBalance(svc.snapshot.rewards)).toBe(100);
+    const again = await reopen();
+    await again.allocate({ toEnvelopeId: goal.envelopeId, amount: 1 });
+    expect(again.snapshot.rewards).toHaveLength(3);
+    expect(pointsBalance(again.snapshot.rewards)).toBe(100);
+  });
+
+  it('誤記更正後其實沒達成的舊點數照規則收回，之後真的存到也不再發', async () => {
+    const { svc, goal } = await restored();
+    const first = svc.snapshot.transactions.find((t) => t.memo === '第一階段' && !t.deletedAt)!;
+    await svc.deleteTransaction(first.id);
+    expect(pointsBalance(svc.snapshot.rewards)).toBe(0);
     await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 1_000 });
-    await svc.allocate({ fromEnvelopeId: goal.envelopeId, toEnvelopeId: food.id, amount: 800 });
-    const typo = await svc.allocate({ toEnvelopeId: food.id, amount: 10 });
+    expect(pointsBalance(svc.snapshot.rewards)).toBe(0);
+    expect(svc.snapshot.rewards.filter((r) => r.amount > 0)).toHaveLength(2); // 只有歷史授予
+  });
+
+  it('沒有誤記時，提領或刪除無關交易不會動到舊點數', async () => {
+    const { svc, goal } = await restored();
+    await svc.allocate({ fromEnvelopeId: goal.envelopeId, amount: 1_000 });
+    const typo = await svc.allocate({ toEnvelopeId: goal.envelopeId, amount: 10 });
     await svc.deleteTransaction(typo.id);
     expect(pointsBalance(svc.snapshot.rewards)).toBe(100);
   });

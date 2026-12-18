@@ -94,7 +94,7 @@ describe('備份 v3', () => {
     const { meta: _b, ...got } = reopened.snapshot;
     const byId = (xs: { id: string }[]) => [...xs].sort((a, b) => a.id.localeCompare(b.id));
     for (const k of Object.keys(want) as (keyof typeof want)[]) expect(byId(got[k])).toEqual(byId(want[k]));
-    expect(reopened.snapshot.rewards).toHaveLength(1);
+    expect(reopened.snapshot.rewards).toHaveLength(0); // R4：達成階段不發點（歷史紀錄的還原見 week02.test.ts）
     expect(reopened.profileSnapshot?.nickname).toBe('Wind');
   });
 

@@ -1,7 +1,8 @@
 /**
- * Week 02：儲蓄目標、階段獎勵與回調（D6，F07）。
+ * Week 02：儲蓄目標、階段里程碑與回調（D6，F07；R4 起階段不再發點）。
  *
- * - 每個「目標＋階段」只發一次積分（sourceKey 防重複）。
+ * - R4 之前：每個「目標＋階段」只發一次積分（sourceKey 防重複）；這些歷史紀錄保留。
+ * - R4 之後：達成階段只亮星星（stageSegments），不新增積分事件。
  * - 判斷是否達成用「歷史最高餘額」：真正提領會讓餘額下降，但最高餘額不變，所以積分保留、
  *   再存回去也不會重複發放。
  * - 誤記刪除或修改後，若重算的最高餘額達不到門檻，表示這個階段其實沒達成過，用反向事件收回。
@@ -11,8 +12,12 @@ import { activeTransactions } from './ledger';
 import { assertPositiveInt, FinanceError, isDateString } from './money';
 import type { Envelope, LedgerData, RewardEvent, SavingGoal } from './types';
 
-/** 每達成一個階段的積分。正式數字在 Week 03 與商城價格一起定。 */
-export const POINTS_PER_STAGE = 100;
+/**
+ * 規則 R4（2026-12-18 定案）：新達成的儲蓄階段只亮星星，不再發積分。
+ * 積分只來自「把預算結餘存入」（core/surplus.ts），避免把既有存款轉進目標就拿到點數、
+ * 也避免同一筆結餘存入被算兩次。R4 之前已發的階段積分照舊有效、紀錄保留。
+ */
+export const STAGE_POINTS_ENABLED = false;
 
 /** 把目標金額平均分成 n 階段（累計門檻）；不整除時餘數放最後一階段。 */
 export function evenStages(target: number, n: number): number[] {
@@ -108,8 +113,9 @@ export function stageSegments(goal: SavingGoal, balance: number, peak: number): 
 }
 
 /**
- * 比對目前帳本與獎勵事件，產生要新增的授予與收回事件。
- * correction＝這次變更是刪除或修改既有交易（誤記更正）；只有更正才會收回。
+ * 比對目前帳本與獎勵事件，產生要新增的收回事件（R4 起不再新增授予）。
+ * R4 之前發出的階段積分：若誤記更正後重算最高餘額達不到門檻（表示其實沒達成過），用反向事件收回；
+ * 真正達成過的照舊保留。correction＝這次變更是刪除或修改既有交易；只有更正才會收回。
  */
 export function reconcileGoalRewards(
   data: LedgerData,
@@ -125,11 +131,11 @@ export function reconcileGoalRewards(
     goal.stages.forEach((threshold, i) => {
       const key = stageKey(goal, i);
       const award = activeAward(all, key);
-      if (peak >= threshold && !award) {
+      if (STAGE_POINTS_ENABLED && peak >= threshold && !award) {
         const ev: RewardEvent = {
           id: p.newId(),
           kind: 'points',
-          amount: POINTS_PER_STAGE,
+          amount: 100,
           sourceKey: key,
           reason: `${name} 第 ${i + 1} 階段達成`,
           createdAt: p.now,
