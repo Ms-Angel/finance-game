@@ -90,8 +90,36 @@ export function ManageEnvelope({ envelopeId, onClose, onToast }: { envelopeId: s
             <p className="muted small">{kindBlock}</p>
           ) : step === 'kind' ? (
             <div className="confirm-box" role="group" aria-label="確認改類型">
+              <table className="preview-table" aria-label="修改前後">
+                <thead>
+                  <tr>
+                    <th />
+                    <th>修改前</th>
+                    <th>修改後</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th>類型</th>
+                    <td>{KIND_WORD[env.kind]}</td>
+                    <td>
+                      <strong>{KIND_WORD[target]}</strong>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>餘額</th>
+                    <td>${u.balance.toLocaleString()}</td>
+                    <td>${u.balance.toLocaleString()}</td>
+                  </tr>
+                  <tr>
+                    <th>相關紀錄</th>
+                    <td>{u.txLive} 筆</td>
+                    <td>{u.txLive} 筆</td>
+                  </tr>
+                </tbody>
+              </table>
               <p className="small">
-                把「{env.name}」（識別碼 {shortId(env.id)}）改成<strong>{KIND_WORD[target]}</strong>。只改類型：金額 ${u.balance.toLocaleString()} 和 {u.txLive} 筆紀錄都不變。
+                只改「{env.name}」（識別碼 {shortId(env.id)}）這一項的類型，餘額和紀錄都不變。
                 {target === 'spending' ? '改好後會出現在「用途與預算」和記一筆的用途裡，可以設定預算。' : '改好後會出現在「撲滿」，不再出現在記一筆的用途裡。'}
               </p>
               <div className="row">
