@@ -60,6 +60,17 @@ describe('同名餐費：日常用途與撲滿', () => {
     expect(validateLedger(svc.snapshot)).toEqual([]);
   });
 
+  it('手機案例：撲滿類型的餐費有兩筆 $100 調撥，改回日常用途後兩筆原樣保留', async () => {
+    const { svc, bank } = await setup();
+    const meal = await svc.addEnvelope({ name: '餐費', kind: 'piggy' });
+    const a = await svc.allocate({ toEnvelopeId: meal.id, amount: 100, accountId: bank.id });
+    const b = await svc.allocate({ toEnvelopeId: meal.id, amount: 100, accountId: bank.id });
+    const before = [a.id, b.id].map((id) => JSON.stringify(svc.snapshot.transactions.find((t) => t.id === id)));
+    await svc.setEnvelopeKind(meal.id, 'spending');
+    expect([a.id, b.id].map((id) => JSON.stringify(svc.snapshot.transactions.find((t) => t.id === id)))).toEqual(before);
+    expect(computeBalances(svc.snapshot).envelope.get(meal.id)).toBe(200);
+  });
+
   it('有結餘存入紀錄或儲蓄目標的不能改類型；設過預算的用途不能改成撲滿', async () => {
     const { svc } = await setup();
     const goal = await svc.createGoal({ name: '餐費', target: 10_000, stageCount: 5 });
