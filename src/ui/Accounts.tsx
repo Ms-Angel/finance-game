@@ -1,3 +1,4 @@
+import { AccountManage, ArchivedAccounts } from './Manage';
 import { useState } from 'react';
 import { openingBalanceOf } from '../core/edit';
 import { CardPanel } from './Cards';
@@ -89,6 +90,8 @@ export function Accounts() {
         </ul>
       </Card>
 
+      <ArchivedAccounts onEdit={setEditingId} />
+
       <Card title="信用卡">
         {cards.length === 0 && <p className="muted">尚未新增信用卡。</p>}
         {cards.map((c) => (
@@ -105,10 +108,13 @@ function EditAccount({ accountId, onClose, onDone }: { accountId: string; onClos
   const bal = useBalances();
   const svc = useService();
   const { error, busy, run } = useAction();
-  const account = data.accounts.find((a) => a.id === accountId)!;
-  const [name, setName] = useState(account.name);
+  const found = data.accounts.find((a) => a.id === accountId);
+  const [name, setName] = useState(found?.name ?? '');
   const originalOpening = openingBalanceOf(data, accountId);
   const [opening, setOpening] = useState(String(originalOpening || ''));
+  // 安全刪除後這個帳戶已不存在：關閉面板
+  if (!found) return null;
+  const account = found;
   const isCard = account.kind === 'credit_card';
   const current = isCard ? -(bal.account.get(accountId) ?? 0) : (bal.account.get(accountId) ?? 0);
   const newOpening = parseAmount(opening);
@@ -116,7 +122,7 @@ function EditAccount({ accountId, onClose, onDone }: { accountId: string; onClos
 
   return (
     <Sheet onClose={onClose} label="修改帳戶">
-      <h2 className="sheet-title">修改帳戶</h2>
+      <h2 className="sheet-title">修改帳戶{account.archivedAt && <small className="tag">已封存</small>}</h2>
       <label className="field-label">名稱</label>
       <input value={name} onChange={(e) => setName(e.target.value)} />
       <span className="field-label">{isCard ? '期初欠款' : '期初餘額'}</span>
@@ -139,6 +145,7 @@ function EditAccount({ accountId, onClose, onDone }: { accountId: string; onClos
       >
         儲存修改
       </button>
+      <AccountManage account={account} onDone={onDone} />
     </Sheet>
   );
 }

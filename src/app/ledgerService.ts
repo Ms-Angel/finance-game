@@ -53,8 +53,19 @@ import {
   type EnvelopeKind,
   type LedgerData,
   type Transaction,
+  type Collection,
   ALL_COLLECTIONS,
 } from '../core/types';
+import {
+  archiveAccount,
+  archiveEnvelope,
+  changeKind,
+  deleteAccount,
+  deleteEnvelope,
+  renameEnvelope,
+  unarchiveAccount,
+  unarchiveEnvelope,
+} from '../core/manage';
 import type { LedgerRepository } from '../storage/repository';
 import type { Appearance, CompanionKind, GameProfile, TutorialIntro, TutorialTaskId, TutorialTaskMark } from '../game/types';
 import { defaultProfile, normalizeNickname, validateProfile } from '../game/profile';
@@ -442,6 +453,55 @@ export class LedgerService {
       .filter((e) => e.kind === 'card_reserve' && e.cardAccountId === id)
       .map((e) => ({ ...e, name: `${trimmed} 待繳卡費` }));
     await this.apply({ accounts: [{ ...a, name: trimmed }], envelopes });
+  }
+
+  // ── 管理：改名、改類型、封存、安全刪除（一律用 id，不依名稱） ──
+
+  async renameEnvelope(id: string, name: string) {
+    await this.apply({ envelopes: [renameEnvelope(this.data, id, name)] });
+  }
+
+  /** 日常用途 ↔ 撲滿：只改這一項的類型，交易與金額不動。 */
+  async setEnvelopeKind(id: string, kind: 'spending' | 'piggy') {
+    await this.apply({ envelopes: [changeKind(this.data, id, kind)] });
+  }
+
+  async archiveEnvelope(id: string) {
+    await this.apply(archiveEnvelope(this.data, id, this.nowIso()));
+  }
+
+  async unarchiveEnvelope(id: string) {
+    await this.apply(unarchiveEnvelope(this.data, id));
+  }
+
+  async deleteEnvelope(id: string) {
+    await this.remove({}, deleteEnvelope(this.data, id));
+  }
+
+  async archiveAccount(id: string) {
+    await this.apply(archiveAccount(this.data, id, this.nowIso()));
+  }
+
+  async unarchiveAccount(id: string) {
+    await this.apply(unarchiveAccount(this.data, id));
+  }
+
+  async deleteAccount(id: string) {
+    const { update, removed } = deleteAccount(this.data, id);
+    await this.remove(update, removed);
+  }
+
+  /** 真正移除從未被引用的項目（安全刪除）；同一次寫入可附帶修改。 */
+  private async remove(update: Change, removed: Partial<Record<Collection, string[]>>) {
+    const meta = { ...this.data.meta, schemaVersion: SCHEMA_VERSION, lastModifiedAt: this.nowIso() };
+    const next = mergeChange(this.data, update, meta);
+    for (const k of ALL_COLLECTIONS) {
+      const gone = new Set(removed[k] ?? []);
+      if (gone.size) (next as unknown as Record<string, { id: string }[]>)[k] = (next[k] as { id: string }[]).filter((x) => !gone.has(x.id));
+    }
+    await this.repo.commit({ meta, ...update, removed });
+    this.data = next;
+    this.notify();
   }
 
   /** 修改期初餘額：只改那一筆期初交易，其他交易保留，餘額重新加總。 */

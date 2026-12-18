@@ -6,6 +6,7 @@ import { Money, useLedger } from './common';
 import { EditTransaction, KIND_LABEL } from './EditTransaction';
 import { envIcon, IconTile } from './icons';
 import { SurplusEditSheet } from './Surplus';
+import { envelopeLabel } from '../core/manage';
 
 export interface TxView {
   icon: string;
@@ -21,7 +22,10 @@ export interface TxView {
 export function describeTx(data: LedgerData, tx: Transaction): TxView {
   const acc = (id?: string) => data.accounts.find((a) => a.id === id)?.name ?? '?';
   const envOf = (id?: string) => data.envelopes.find((e) => e.id === id);
-  const envName = (id?: string) => envOf(id)?.name ?? '待安排';
+  const envName = (id?: string) => {
+    const e = envOf(id);
+    return e ? envelopeLabel(e, data.envelopes) : '待安排';
+  };
   const isCard = (id?: string) => data.accounts.find((a) => a.id === id)?.kind === 'credit_card';
   const accP = tx.postings.filter((p) => p.accountId);
   const envP = tx.postings.filter((p) => p.envelopeId);

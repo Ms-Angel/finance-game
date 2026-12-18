@@ -1,9 +1,12 @@
 import type { LedgerData, LedgerMeta } from '../core/types';
-import { ALL_COLLECTIONS, withDefaults } from '../core/types';
+import { ALL_COLLECTIONS, withDefaults, type Collection } from '../core/types';
 import type { GameProfile } from '../game/types';
 
 /** 一次寫入的變更：meta 加上任何集合的新增或修改（依 id 覆蓋）。 */
-export type LedgerChange = { meta: LedgerMeta } & Partial<Omit<LedgerData, 'meta'>>;
+export type LedgerChange = { meta: LedgerMeta } & Partial<Omit<LedgerData, 'meta'>> & {
+  /** 真正移除的項目（只用於從未被任何紀錄引用的帳戶或用途：安全刪除） */
+  removed?: Partial<Record<Collection, string[]>>;
+};
 
 /**
  * 儲存層介面。財務核心與畫面只依賴這個介面，
@@ -38,7 +41,11 @@ export class MemoryRepository implements LedgerRepository {
       ? structuredClone(this.data)
       : withDefaults({ meta: change.meta, accounts: [], envelopes: [], transactions: [] });
     d.meta = structuredClone(change.meta);
-    for (const k of ALL_COLLECTIONS) upsert(d[k] as { id: string }[], change[k] as { id: string }[] | undefined);
+    for (const k of ALL_COLLECTIONS) {
+      upsert(d[k] as { id: string }[], change[k] as { id: string }[] | undefined);
+      const gone = new Set(change.removed?.[k] ?? []);
+      if (gone.size) (d as unknown as Record<string, { id: string }[]>)[k] = (d[k] as { id: string }[]).filter((x) => !gone.has(x.id));
+    }
     this.data = d;
   }
 

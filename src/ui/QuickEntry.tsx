@@ -1,3 +1,4 @@
+import { envelopeLabel } from '../core/manage';
 import { useEffect, useRef, useState } from 'react';
 import { cardReserve } from '../core/cardHolds';
 import { withTransactions } from '../core/holds';
@@ -214,7 +215,7 @@ export function QuickEntry({
           <div className="chips">
             {spendEnvs.map((e) => (
               <Chip key={e.id} active={envelopeId === e.id} onClick={() => setEnvelopeId(e.id)}>
-                <span className="chip-icon" aria-hidden>{envIcon(e)}</span> {e.name}{' '}
+                <span className="chip-icon" aria-hidden>{envIcon(e)}</span> {envelopeLabel(e, data.envelopes)}{' '}
                 {(() => {
                   const left = remainingFor(data, period, e.id);
                   return left === undefined ? (

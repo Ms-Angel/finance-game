@@ -4,6 +4,7 @@ import { isCashLike } from '../core/ledger';
 import type { Envelope, LedgerData } from '../core/types';
 import { ACCOUNT_ICON, AmountInput, Chip, ErrorText, Money, parseAmount, Sheet, useAction, useBalances, useLedger, useService } from './common';
 import { envIcon } from './icons';
+import { envelopeLabel } from '../core/manage';
 
 export function useHolds(): HoldView {
   const data = useLedger();
@@ -17,7 +18,7 @@ export function cardFeeLabel(cardName: string) {
 
 /** 用途名稱；待繳卡費準備顯示成「已留作某卡費」。 */
 export function holdName(data: LedgerData, e: Envelope): string {
-  if (e.kind !== 'card_reserve') return e.name;
+  if (e.kind !== 'card_reserve') return envelopeLabel(e, data.envelopes);
   const card = data.accounts.find((a) => a.id === e.cardAccountId);
   return cardFeeLabel(card?.name ?? '信用卡');
 }
@@ -81,7 +82,7 @@ export function AccountDetail({ accountId, onClose, onEdit }: { accountId: strin
       <p className="hint">調整用途只改變這個帳戶裡的分法，{balanceWord(account)}不變；實際付款或轉帳才會改變{balanceWord(account)}。</p>
       <ArrangeInAccount accountId={accountId} />
       <button className="link" onClick={onEdit}>
-        修改帳戶名稱或期初餘額
+        修改、封存或刪除帳戶
       </button>
     </Sheet>
   );
@@ -117,7 +118,7 @@ export function ArrangeInAccount({ accountId, onDone }: { accountId: string; onD
               .filter((e) => avail(e.id) > 0)
               .map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.name}（{fmt(avail(e.id))}）
+                  {envelopeLabel(e, data.envelopes)}（{fmt(avail(e.id))}）
                 </option>
               ))}
           </select>
@@ -131,7 +132,7 @@ export function ArrangeInAccount({ accountId, onDone }: { accountId: string; onD
               .filter((e) => e.id !== from)
               .map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.name}（{fmt(avail(e.id))}）
+                  {envelopeLabel(e, data.envelopes)}（{fmt(avail(e.id))}）
                 </option>
               ))}
           </select>
@@ -285,7 +286,7 @@ export function TransferSource({
           <div className="chips">
             {envs.map((e) => (
               <Chip key={e.id} active={envelopeId === e.id} onClick={() => onEnvelope(e.id)}>
-                {envIcon(e)} {e.name} <Money value={heldIn(view, fromAccountId, e.id)} className="chip-num" />
+                {envIcon(e)} {envelopeLabel(e, data.envelopes)} <Money value={heldIn(view, fromAccountId, e.id)} className="chip-num" />
               </Chip>
             ))}
             {envs.length === 0 && <span className="muted small">這個帳戶裡沒有可動用的用途。</span>}

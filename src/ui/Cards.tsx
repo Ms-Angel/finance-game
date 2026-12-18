@@ -1,3 +1,4 @@
+import { envelopeLabel } from '../core/manage';
 import { useState } from 'react';
 import { billedOf, cardStatus, isLivePlan, payableOn, paymentKind, refundedOf, unbilledOf } from '../core/card';
 import { addDays, shortDate } from '../core/dates';
@@ -157,7 +158,7 @@ function TopUpForm({ card, short, prefer, onDone }: { card: Account; short: numb
   const sources = cash.flatMap((a) => [
     { key: a.id, accountId: a.id, envelopeId: undefined as string | undefined, label: `${a.name}・待安排`, avail: view.free.get(a.id) ?? 0 },
     ...envs
-      .map((e) => ({ key: `${a.id}:${e.id}`, accountId: a.id, envelopeId: e.id as string | undefined, label: `${a.name}・${e.name}`, avail: heldIn(view, a.id, e.id) }))
+      .map((e) => ({ key: `${a.id}:${e.id}`, accountId: a.id, envelopeId: e.id as string | undefined, label: `${a.name}・${envelopeLabel(e, data.envelopes)}`, avail: heldIn(view, a.id, e.id) }))
       .filter((x) => x.avail > 0),
   ]);
   const [key, setKey] = useState(() => (sources.find((x) => x.accountId === prefer && !x.envelopeId) ?? sources[0])?.key);
@@ -349,7 +350,7 @@ function PayCard({ cardId }: { cardId: string }) {
   const topSources = from
     ? [
         { id: '', label: '待安排', avail: view.free.get(from) ?? 0 },
-        ...envs.map((e) => ({ id: e.id, label: e.name, avail: heldIn(view, from, e.id) })).filter((x) => x.avail > 0),
+        ...envs.map((e) => ({ id: e.id, label: envelopeLabel(e, data.envelopes), avail: heldIn(view, from, e.id) })).filter((x) => x.avail > 0),
       ]
     : [];
   const req = { fromAccountId: from ?? '', cardAccountId: cardId, amount: amt, date, coverFrom: short ? cover : undefined, topUp: needTop ? { envelopeId: topEnv || undefined } : undefined };
@@ -457,7 +458,7 @@ function PayCard({ cardId }: { cardId: string }) {
             <option value={UNASSIGNED}>待安排合計（{bal.unassigned.toLocaleString()}）</option>
             {envs.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.name}（{(bal.envelope.get(e.id) ?? 0).toLocaleString()}）
+                {envelopeLabel(e, data.envelopes)}（{(bal.envelope.get(e.id) ?? 0).toLocaleString()}）
               </option>
             ))}
           </select>

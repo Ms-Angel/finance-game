@@ -1,3 +1,4 @@
+import { ArchivedEnvelopes, ManageEnvelope } from './Manage';
 import { useState } from 'react';
 import { shortDate } from '../core/dates';
 import { evenStages, goalProgress, pointsBalance, stageSegments, stagesFromSteps } from '../core/goals';
@@ -19,6 +20,7 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
   const savingIds = new Set(data.envelopes.filter((e) => e.kind === 'piggy' || e.kind === 'goal').map((e) => e.id));
   const points = pointsBalance(data.rewards);
   const [move, setMove] = useState<{ envelopeId: string; dir: 'in' | 'out' } | null>(null);
+  const [manage, setManage] = useState<string | null>(null);
   const last = [...data.settlements].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd)).pop();
   const fromLast = (envelopeId: string) =>
     last
@@ -39,6 +41,9 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
       </button>
       <button className="secondary grow" onClick={() => setMove({ envelopeId, dir: 'out' })}>
         提領回待安排
+      </button>
+      <button className="secondary" onClick={() => setManage(envelopeId)} aria-label={`管理${data.envelopes.find((e) => e.id === envelopeId)?.name ?? ''}`}>
+        管理
       </button>
     </div>
   );
@@ -122,6 +127,8 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
         </p>
       </Card>
 
+      <ArchivedEnvelopes kinds={['piggy', 'goal']} onToast={onToast} />
+
       <Card title="最近撲滿變動紀錄">
         {recent.length === 0 ? (
           <p className="muted">還沒有存提紀錄。</p>
@@ -134,6 +141,7 @@ export function SavingsTab({ onToast }: { onToast: (msg: string) => void }) {
         )}
       </Card>
 
+      {manage && <ManageEnvelope envelopeId={manage} onClose={() => setManage(null)} onToast={onToast} />}
       {move && (
         <Sheet onClose={() => setMove(null)} label={move.dir === 'in' ? '手動存入' : '提領'}>
           <h2 className="sheet-title">

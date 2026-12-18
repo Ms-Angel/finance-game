@@ -80,6 +80,8 @@ export class DexieRepository implements LedgerRepository {
       for (const k of ALL_COLLECTIONS) {
         const items = change[k] as { id: string }[] | undefined;
         if (items?.length) await db.coll(k).bulkPut(items);
+        const gone = change.removed?.[k];
+        if (gone?.length) await db.coll(k).bulkDelete(gone);
       }
     });
   }

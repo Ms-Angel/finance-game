@@ -1,3 +1,4 @@
+import { envelopeLabel } from '../core/manage';
 import { useState } from 'react';
 import { isEditableTx, readTxFields, SYSTEM_TX_MESSAGE, type TxFields } from '../core/edit';
 import type { Transaction } from '../core/types';
@@ -110,7 +111,7 @@ function EditableTransaction({ tx, onClose, onDone }: { tx: Transaction; onClose
         .filter((e) => e.id !== exclude)
         .map((e) => (
           <option key={e.id} value={e.id}>
-            {e.name}
+            {envelopeLabel(e, data.envelopes)}
           </option>
         ))}
     </select>

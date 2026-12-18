@@ -1,3 +1,4 @@
+import { ArchivedEnvelopes, ManageEnvelope } from './Manage';
 import { useMemo, useState } from 'react';
 import { heldIn } from '../core/holds';
 import { isCashLike } from '../core/ledger';
@@ -11,6 +12,7 @@ import { BillCards, MonthLine, TodayLine } from './DayPlan';
 import { YearlyCards } from './Yearly';
 import { monthlyBills, yearlyEnvelopes } from '../core/plan';
 import { BackfillList, Bar, BudgetEditor, budgetText, SettlePrompt } from './Week';
+import { envelopeLabel } from '../core/manage';
 
 const UNASSIGNED = '__unassigned__';
 
@@ -25,6 +27,7 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
   const yearly = new Set([...yearlyEnvelopes(data, svc.today()), ...monthlyBills(data, svc.today())].map((y) => y.envelope.id));
   const others = data.envelopes.filter((e) => !e.archivedAt && e.kind === 'spending' && !budgeted.has(e.id) && !yearly.has(e.id));
   const [budgetFor, setBudgetFor] = useState<Envelope | null>(null);
+  const [manage, setManage] = useState<string | null>(null);
   const [allocate, setAllocate] = useState(false);
   const { error: fixError, run: runFix } = useAction();
   const reserves = data.envelopes.filter((e) => !e.archivedAt && e.kind === 'card_reserve');
@@ -62,7 +65,7 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
             <div className="budget-head">
               <IconTile icon={envIcon(l.envelope)} />
               <span className="grow">
-                <strong>{l.envelope.name}</strong>
+                <strong>{envelopeLabel(l.envelope, data.envelopes)}</strong>
                 <small className="muted">
                   已用 <Money value={l.spent} /> / <Money value={l.budget} />
                 </small>
@@ -82,6 +85,9 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
               {fix(l.envelope, v)}
               <button className="link small" onClick={() => setBudgetFor(l.envelope)}>
                 {budgetText(data.budgetRules, l.envelope.id, period.start)} ›
+              </button>
+              <button className="link small" onClick={() => setManage(l.envelope.id)} aria-label={`管理${l.envelope.name}`}>
+                管理
               </button>
             </div>
           </section>
@@ -113,9 +119,12 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
             return (
               <li key={e.id} className="env-row">
                 <span>
-                  {envIcon(e)} {e.name}
+                  {envIcon(e)} {envelopeLabel(e, data.envelopes)}
                   <button className="link small" onClick={() => setBudgetFor(e)}>
                     設定預算
+                  </button>
+                  <button className="link small" onClick={() => setManage(e.id)} aria-label={`管理${e.name}`}>
+                    管理
                   </button>
                 </span>
                 <span className="env-right">
@@ -128,6 +137,8 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
         </ul>
         <ErrorText error={fixError} />
       </Card>
+
+      <ArchivedEnvelopes kinds={['spending']} onToast={onToast} />
 
       <Card title="對帳">
         <div className="recon">
@@ -153,6 +164,7 @@ export function BudgetTab({ onToast }: { onToast: (m: string) => void }) {
       </Card>
       <p className="hint center">貼心規則：只有實際支出會扣用途，繳卡費與轉帳不重複扣。</p>
 
+      {manage && <ManageEnvelope envelopeId={manage} onClose={() => setManage(null)} onToast={onToast} />}
       {budgetFor && <BudgetEditor envelope={budgetFor} onClose={() => setBudgetFor(null)} />}
       {allocate && (
         <Sheet onClose={() => setAllocate(false)} label="分配與調撥">
@@ -184,10 +196,10 @@ export function AllocateForm({ presetFrom, presetTo, onDone }: { presetFrom?: st
   if (envs.length === 0) return <p className="muted">先新增用途。</p>;
 
   const opt = (id: string) => {
-    if (acc) return id === UNASSIGNED ? `待安排（${availIn(acc, id).toLocaleString()}）` : `${envs.find((x) => x.id === id)!.name}（${availIn(acc, id).toLocaleString()}）`;
+    if (acc) return id === UNASSIGNED ? `待安排（${availIn(acc, id).toLocaleString()}）` : `${envelopeLabel(envs.find((x) => x.id === id)!)}（${availIn(acc, id).toLocaleString()}）`;
     if (id === UNASSIGNED) return `待安排合計（${bal.unassigned.toLocaleString()}）`;
     const e = envs.find((x) => x.id === id)!;
-    return `${e.name}（${(bal.envelope.get(e.id) ?? 0).toLocaleString()}）`;
+    return `${envelopeLabel(e, data.envelopes)}（${(bal.envelope.get(e.id) ?? 0).toLocaleString()}）`;
   };
   const ids = [UNASSIGNED, ...envs.map((e) => e.id)];
 
